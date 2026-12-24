@@ -1,0 +1,42 @@
+{
+  "name": "@mistaround/dsh-plugin-lazyexper",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "exports": {
+    ".": "./index.js",
+    "./client": "./client.js"
+  },
+  "dsh": {
+    "client": {
+      "platform": "web",
+      "inject": [
+        "@deepseek-ai/dsh-client-locale",
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-sidebar"
+      ]
+    },
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "description": "Experiment lineage, configuration comparisons and simulated ablations for DSH Web",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/mistaround/lazyExper.git",
+    "directory": "adapters/dsh"
+  },
+  "files": [
+    "index.js",
+    "fleet.py",
+    "client.js",
+    "cordis.patch.yml",
+    "tree.json",
+    "README.md"
+  ],
+  "publishConfig": {
+    "registry": "https://npm.pkg.github.com",
+    "tag": "next"
+  }
+}

@@ -1,0 +1,63 @@
+# M1.5 · WSL 管理多台独立服务器
+
+![两个 OpenSSH 服务的实验树](ssh-live.png)
+
+WSL 上的 DSH Web 通过系统 OpenSSH 按需读取摘要。每台服务器有各自的 Git 仓库和 SQLite 账本。无需共享目录、对外 HTTP 服务或常驻远端 Agent。当前面板只读，创建和跨机派生由命令行完成。未设置 LAZYEXPER_FLEET 时继续使用本地模拟模式。
+
+## 准备环境
+
+1. WSL 和两台服务器都要有 Python 3.10+。WSL 使用标准 OpenSSH 客户端，远端需要 Git。在 WSL 的 ~/.ssh/config 中配置 gpu-a、gpu-b 两个别名。先独立核对两台机器的主机指纹并完成登录。插件使用严格主机校验、非交互登录，不转发 SSH Agent。支持通过已配置的跳板机连接。
+2. 把仓库里的 lazyexper.py 放在各自机器上的工具目录。两台机器的仓库应已有共同基线提交。不要复制 .git/lazyexper 数据库。下面以 /home/research/tools 为例，在各自远端的项目目录执行。已有账本只需更新脚本，init 可重复运行。
+
+```sh
+python3 /home/research/tools/lazyexper.py init
+```
+
+在 gpu-a 有干净提交和现成的平面 JSON 配置时登记基线。记下返回的实际 ID，下面示例假定为 E1。
+
+```sh
+python3 /home/research/tools/lazyexper.py create --name Baseline --config train.json --request-id base-01
+```
+
+3. 在 WSL 将 [配置样例](../examples/fleet.json) 另存到 ~/.config/lazyexper/fleet.json，修改别名、远端仓库和脚本的绝对路径。每份配置聚合一个逻辑项目，每个 SSH 别名映射一个远端仓库。可选 ssh_config 指向本地 OpenSSH 配置文件的绝对路径。仅使用本人信任的配置。不要在文件里保存密码或私钥。
+
+## 在 WSL 使用
+
+从 lazyExper 源码根目录执行。控制器与插件读取同一个配置变量。
+
+```sh
+export LAZYEXPER_FLEET="$HOME/.config/lazyexper/fleet.json"
+F=adapters/dsh/fleet.py
+python3 "$F" tree
+python3 "$F" show gpu-a/E1
+python3 "$F" fork gpu-a/E1 --to gpu-b --set lr=0.0005 --request-id trial-01
+```
+
+最后一条只预览。跨机派生的预览和执行都会经 WSL 内存向目标机发送完整基线配置、来源 UUID、项目 ID 和提交号。请提前确认配置不含密钥、目标机器有权访问这些内容，且其中的数据路径在目标机可用。不会自动同步代码、数据集、权重或工作区。show 会将单个实验的完整内容输出到终端，不写摘要缓存。
+
+```sh
+python3 "$F" fork gpu-a/E1 --to gpu-b --set lr=0.0005 --request-id trial-01 --apply
+```
+
+执行后在 gpu-b 登记逻辑子实验。重复提交同一请求返回原结果。可重复传入同一个键的 --set 来批量派生。目标机缺少来源提交时操作失败，需先用自己的 Git 流程同步提交。不会启动训练或创建工作区。若 SSH 超时导致写入结果不明，重连后用同一个请求 ID 重试。
+
+安装本地插件后，在设置了上述环境变量的终端执行 `dsh web --no-open`。已运行的 DSH 需要重启。插件只用固定命令读取 tree。点击 Experiments 的刷新可见新记录。仅向受信任用户开放这个 DSH 实例。远端模式仍使用模拟运行指标。超过 150 个节点时只绘制所选节点最近 40 层主路径，按别名、名称或 ID 搜索，候选框最多列出 200 项。
+
+## 离线与空间控制
+
+- 同名 E1 以 gpu-a/E1 和 gpu-b/E1 区分。跨机来源由远端账本项目 UUID 和短 ID 生成的稳定 UUID 匹配。来源离线且无缓存时，子节点会显示来源不可用，不会误连到同名节点。
+- 在线查询始终优先。连接异常或超时可回退到最近一次成功的快照，面板显示时间。远端脚本报错时显示读取失败。缓存从不用于派生。SSH 别名改指其他机器前先清缓存。
+- ~/.cache/lazyexper/summaries/ 只保留压缩摘要，包括名称、谱系、提交号、lr、augment 和末次模拟状态与准确率。缓存不含日志、报告、完整配置、代码、对话或模型。摘要仍可能有敏感名称，不宜共享。
+- 默认 7 天过期，在缓存操作时清理。cache_bytes 限制该目录托管的压缩文件总字节数，最高 100000000，超额先淘汰最近最少访问的文件。设为 0 禁用。所有配置共用此目录，较小的预算也会淘汰其他项目的缓存。文件系统块、npm、浏览器与 DSH 自身存储另计。
+- 以下命令只统计或清理 WSL 摘要，不会删除远端记录。
+
+```sh
+python3 "$F" stats
+python3 "$F" clear
+```
+
+## 验证范围
+
+在 Linux 云环境中用两个回环 OpenSSH 端口、独立 Git 克隆和 SQLite 账本验证。两端共享同一测试机的操作系统和用户身份，未使用真实 WSL 或外部算力设备。DSH Web 0.3.0-rc.4 实测了跨机路径、离线缓存和重新连接。当前没有接入 DSH 私有连接管理器。
+
+仓库根目录执行 `python3 -m unittest discover -s tests -v`。SSH 集成测试使用临时密钥和绑定回环地址的 sshd。系统缺少 sshd 时会跳过此项。容量测试使用 1 万条合成摘要，随机 UUID 和提交号使每次压缩大小略有差异。

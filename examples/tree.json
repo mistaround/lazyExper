@@ -1,0 +1,224 @@
+{
+  "schema_version": 1,
+  "ok": true,
+  "data": {
+    "nodes": [
+      {
+        "artifacts": [],
+        "commit": "80c95bae9df381d2a1dd6a426cf4b7709343a2fb",
+        "conclusion": null,
+        "config": {
+          "augment": false,
+          "lr": 0.001
+        },
+        "events": [
+          {
+            "kind": "created",
+            "time": "2026-12-24T12:10:12.001940+00:00"
+          },
+          {
+            "kind": "run",
+            "run": "E1-R1",
+            "status": "success",
+            "time": "2026-12-24T12:10:13.008674+00:00"
+          }
+        ],
+        "id": "E1",
+        "name": "Baseline",
+        "parent_id": null,
+        "reports": [],
+        "runs": [
+          {
+            "accuracy": 0.87,
+            "artifact": "E1-R1-d2f05052e71e40a8bccd8b5c8b09f3af.json",
+            "commit": "80c95bae9df381d2a1dd6a426cf4b7709343a2fb",
+            "config": {
+              "augment": false,
+              "lr": 0.001
+            },
+            "exit_code": 0,
+            "id": "E1-R1",
+            "simulated": true,
+            "status": "success"
+          }
+        ],
+        "weights": null
+      },
+      {
+        "artifacts": [],
+        "commit": "80c95bae9df381d2a1dd6a426cf4b7709343a2fb",
+        "conclusion": null,
+        "config": {
+          "augment": false,
+          "lr": 0.0005
+        },
+        "events": [
+          {
+            "kind": "created",
+            "time": "2026-12-24T12:10:12.327013+00:00"
+          },
+          {
+            "kind": "run",
+            "run": "E2-R1",
+            "status": "success",
+            "time": "2026-12-24T12:10:13.182261+00:00"
+          }
+        ],
+        "id": "E2",
+        "name": "降低学习率",
+        "parent_id": "E1",
+        "reports": [],
+        "runs": [
+          {
+            "accuracy": 0.9,
+            "artifact": "E2-R1-82013d637c294cd6a3092346379437d5.json",
+            "commit": "80c95bae9df381d2a1dd6a426cf4b7709343a2fb",
+            "config": {
+              "augment": false,
+              "lr": 0.0005
+            },
+            "exit_code": 0,
+            "id": "E2-R1",
+            "simulated": true,
+            "status": "success"
+          }
+        ],
+        "weights": null
+      },
+      {
+        "artifacts": [],
+        "commit": "80c95bae9df381d2a1dd6a426cf4b7709343a2fb",
+        "conclusion": null,
+        "config": {
+          "augment": false,
+          "lr": 0.002
+        },
+        "events": [
+          {
+            "kind": "created",
+            "time": "2026-12-24T12:10:12.546720+00:00"
+          },
+          {
+            "kind": "run",
+            "run": "E3-R1",
+            "status": "success",
+            "time": "2026-12-24T12:10:13.381131+00:00"
+          }
+        ],
+        "id": "E3",
+        "name": "提高学习率",
+        "parent_id": "E1",
+        "reports": [],
+        "runs": [
+          {
+            "accuracy": 0.84,
+            "artifact": "E3-R1-17fd9dda4e6744f8a6fc9647e70123d6.json",
+            "commit": "80c95bae9df381d2a1dd6a426cf4b7709343a2fb",
+            "config": {
+              "augment": false,
+              "lr": 0.002
+            },
+            "exit_code": 0,
+            "id": "E3-R1",
+            "simulated": true,
+            "status": "success"
+          }
+        ],
+        "weights": null
+      },
+      {
+        "artifacts": [
+          "https://swanlab.example.invalid/demo/E4"
+        ],
+        "commit": "80c95bae9df381d2a1dd6a426cf4b7709343a2fb",
+        "conclusion": "模拟准确率比 E2 高 1.5 个百分点，真实收益待验证。",
+        "config": {
+          "augment": true,
+          "lr": 0.0005
+        },
+        "events": [
+          {
+            "kind": "created",
+            "time": "2026-12-24T12:10:12.784822+00:00"
+          },
+          {
+            "kind": "run",
+            "run": "E4-R1",
+            "status": "failed",
+            "time": "2026-12-24T12:10:13.533323+00:00"
+          },
+          {
+            "kind": "log",
+            "text": "检查输入数据后重试",
+            "time": "2026-12-24T12:10:13.733959+00:00"
+          },
+          {
+            "kind": "run",
+            "run": "E4-R2",
+            "status": "success",
+            "time": "2026-12-24T12:10:13.960120+00:00"
+          },
+          {
+            "kind": "attach",
+            "text": "https://swanlab.example.invalid/demo/E4",
+            "time": "2026-12-24T12:10:14.146653+00:00"
+          },
+          {
+            "kind": "conclude",
+            "text": "模拟准确率比 E2 高 1.5 个百分点，真实收益待验证。",
+            "time": "2026-12-24T12:10:14.398429+00:00"
+          },
+          {
+            "kind": "report",
+            "text": null,
+            "time": "2026-12-24T12:10:14.610725+00:00"
+          }
+        ],
+        "id": "E4",
+        "name": "数据增强",
+        "parent_id": "E2",
+        "reports": [
+          "# E4 · 数据增强（模拟）\n\n{\"augment\": true, \"lr\": 0.0005}\n\n- E4-R1 · failed · 模拟数据加载失败\n\n- E4-R2 · success · 0.915\n\n模拟准确率比 E2 高 1.5 个百分点，真实收益待验证。\n\nhttps://swanlab.example.invalid/demo/E4"
+        ],
+        "runs": [
+          {
+            "commit": "80c95bae9df381d2a1dd6a426cf4b7709343a2fb",
+            "config": {
+              "augment": true,
+              "lr": 0.0005
+            },
+            "error": "模拟数据加载失败",
+            "exit_code": 1,
+            "id": "E4-R1",
+            "simulated": true,
+            "status": "failed",
+            "artifact": null
+          },
+          {
+            "accuracy": 0.915,
+            "artifact": "E4-R2-46774b31661e488cb66ad47453c6cf77.json",
+            "commit": "80c95bae9df381d2a1dd6a426cf4b7709343a2fb",
+            "config": {
+              "augment": true,
+              "lr": 0.0005
+            },
+            "exit_code": 0,
+            "id": "E4-R2",
+            "simulated": true,
+            "status": "success"
+          }
+        ],
+        "weights": "E3"
+      }
+    ],
+    "project_id": "demo",
+    "relations": [
+      {
+        "source_id": "E3",
+        "target_id": "E4",
+        "type": "weights"
+      }
+    ]
+  },
+  "error": null
+}

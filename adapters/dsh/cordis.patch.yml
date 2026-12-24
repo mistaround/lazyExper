@@ -1,0 +1,3 @@
+- insert:
+    - id: lazyexper
+      name: '@mistaround/dsh-plugin-lazyexper'

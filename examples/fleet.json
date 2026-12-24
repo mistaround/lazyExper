@@ -1,0 +1,9 @@
+{
+  "project": "PDM",
+  "hosts": {
+    "gpu-a": {"repo": "/data/pdm", "cli": "/home/research/tools/lazyexper.py"},
+    "gpu-b": {"repo": "/projects/pdm", "cli": "/home/research/tools/lazyexper.py"}
+  },
+  "cache_bytes": 100000000,
+  "ttl_seconds": 604800
+}
