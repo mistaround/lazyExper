@@ -1,0 +1,39 @@
+name: Publish DSH plugin
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          registry-url: https://npm.pkg.github.com
+          scope: '@mistaround'
+      - name: Verify release version
+        run: |
+          version=$(node -p "require('./adapters/dsh/package.json').version")
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+      - run: npm ci
+      - run: npm test
+      - run: npm run pack:dsh
+      - name: Publish preview to GitHub Packages
+        run: npm publish ./dist/mistaround-dsh-plugin-lazyexper-*.tgz --registry=https://npm.pkg.github.com --tag next --ignore-scripts
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Verify published version
+        run: |
+          version=$(node -p "require('./adapters/dsh/package.json').version")
+          npm view "@mistaround/dsh-plugin-lazyexper@$version" version --registry=https://npm.pkg.github.com
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
