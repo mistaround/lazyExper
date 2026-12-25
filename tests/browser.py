@@ -12,13 +12,36 @@ def exercise(page):
     nodes = page.locator(".lx-node")
     nodes.first.wait_for()
     assert nodes.count() == 4
-    assert page.locator(".lx svg path").count() == 3
+    page.get_by_role("button", name="缩小").click()
+    assert page.get_by_role("button", name="重置缩放").inner_text() == "80%"
+    page.get_by_role("button", name="重置缩放").click()
+    # Drag a node without selecting it, then re-center even on a small graph.
+    box = nodes.nth(2).bounding_box()
+    x, y = box["x"] + 20, box["y"] + 20
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 67, y + 45, steps=5)
+    page.mouse.up()
+    moved = nodes.nth(2).bounding_box()
+    assert abs(moved["x"] - box["x"] - 67) < 2
+    assert abs(moved["y"] - box["y"] - 45) < 2
+    assert nodes.nth(3).get_attribute("aria-pressed") == "true"
+    page.locator(".lx-center").click()
+    assert abs(nodes.nth(2).bounding_box()["x"] - box["x"]) < 2
+    canvas = page.locator(".lx-scroll").bounding_box()
+    page.mouse.move(canvas["x"] + 20, canvas["y"] + 20)
+    page.mouse.down()
+    page.mouse.move(canvas["x"] + 100, canvas["y"] + 50, steps=5)
+    page.mouse.up()
+    assert abs(nodes.nth(2).bounding_box()["x"] - box["x"] - 80) < 2
+    page.locator(".lx-center").click()
+    assert page.locator(".lx-stage svg path").count() == 3
     nodes.nth(2).click()
     details = page.locator(".lx aside")
     assert "E1 → E3" in details.inner_text()
     nodes.nth(3).click()
     page.locator(".lx input").check()
-    assert page.locator(".lx svg path").count() == 4
+    assert page.locator(".lx-stage svg path").count() == 4
     for text in ["E1 → E2 → E4", "augment", "false → true", "权重来源 · E3"]:
         assert text in details.inner_text()
     assert "lr" not in details.inner_text()

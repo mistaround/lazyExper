@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { parseTree, ancestry, diff } from '../ui/tree/model.mjs'
+import { parseTree, ancestry, diff, layoutForest } from '../ui/tree/model.mjs'
 
 const fixture = () =>
   JSON.parse(readFileSync(new URL('../examples/tree.json', import.meta.url)))
@@ -48,4 +48,18 @@ test('simulator branches without execution and preserves failed attempts', () =>
     simulate({ ...base, runs: [] }, false).runs[0].accuracy,
     base.runs.at(-1).accuracy,
   )
+})
+
+test('each baseline sits over its own descendants, even after reparenting', () => {
+  const { coords } = layoutForest([
+    { id: 'child', parent_id: 'a' },
+    { id: 'b' },
+    { id: 'a' },
+    { id: 'other', parent_id: 'a' },
+  ])
+  assert.equal(
+    coords.get('a')[0],
+    (coords.get('child')[0] + coords.get('other')[0]) / 2,
+  )
+  assert.ok(coords.get('b')[0] < coords.get('child')[0])
 })

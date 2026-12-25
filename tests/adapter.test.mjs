@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, cp, copyFile, rm, access } from 'node:fs/promises'
+import { mkdtemp, cp, copyFile, rm, access, writeFile } from 'node:fs/promises'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -45,6 +45,10 @@ test('DSH exposes a skill and reads a real local ledger without initializing it'
     },
   })
   assert.equal((await provider.list())[0].name, 'lazyexper')
+  const skill = (await provider.list())[0]
+  assert.equal(skill.invocation.modelInvocable, true)
+  assert.match(skill.description, /提交训练/)
+  assert.match((await provider.get()).content, /--tracking-url/)
   assert.ok((await provider.get()).content.includes(join(dir, 'lazyexper.py')))
   assert.equal(route.path, '/lazyexper/tree.json')
   const read = (params = '') =>
@@ -80,6 +84,22 @@ test('DSH exposes a skill and reads a real local ledger without initializing it'
   assert.equal(result.data.uuid, node.uuid)
   assert.equal(result.data.events.at(-1).text, 'observation')
   assert.equal((await read('?experiment=../other')).status, 400)
+  const files = []
+  for (const project of ['PDM', 'Color']) {
+    const path = join(dir, project + '.json')
+    await writeFile(path, JSON.stringify({ project, hosts: {} }))
+    files.push(path)
+  }
+  process.env.LAZYEXPER_FLEET = files.join(':')
+  const catalog = await (await read('?projects=1')).json()
+  assert.deepEqual(catalog.projects, [
+    { fleet: '0', title: 'PDM' },
+    { fleet: '1', title: 'Color' },
+  ])
+  assert.equal((await read('?fleet=../../bad')).status, 400)
+  assert.equal((await read('?fleet=2')).status, 400)
+  delete process.env.LAZYEXPER_FLEET
+  delete process.env.LAZYEXPER_LOCAL
   dispose()
   assert.equal(route, undefined)
 })

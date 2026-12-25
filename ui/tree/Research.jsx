@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 
 const states = {
   planned: '待运行',
+  queued: '排队中',
   running: '运行中',
   paused: '已暂停',
   completed: '已完成',
@@ -23,6 +24,7 @@ export function status(n) {
     .join(' · ')
 }
 const labels = {
+  job_id: '任务 ID',
   motivation: '研究动机',
   hypothesis: '假设',
   config_path: '配置路径',
@@ -35,6 +37,7 @@ const labels = {
   host: '主机',
 }
 const actions = {
+  register: '调整归属',
   created: '登记',
   log: '观察',
   conclude: '结论',
@@ -46,11 +49,13 @@ const actions = {
   import: '历史导入',
 }
 
-function swanLink(value) {
+function trackingLink(value) {
+  if (!value || /[\s\\]/.test(value)) return null
   try {
     const url = new URL(value)
-    return (url.protocol === 'https:' || (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '::1', '10.50.155.78'].includes(url.hostname))) &&
-      !url.username && !url.password
+    return ['https:', 'http:'].includes(url.protocol) &&
+      !url.username &&
+      !url.password
       ? url
       : null
   } catch {
@@ -58,14 +63,26 @@ function swanLink(value) {
   }
 }
 
-export function Research({ node, path, workspace, online, sources, weights }) {
+export function Research({
+  node,
+  path,
+  workspace,
+  fleet,
+  online,
+  sources,
+  weights,
+}) {
   const [tab, choose] = useState('概览')
   const [item, show] = useState(null)
   const [copied, mark] = useState('')
   useEffect(() => {
     if (!online) return
     const abort = new AbortController()
-    const params = new URLSearchParams({ workspace, experiment: node.id })
+    const params = new URLSearchParams({
+      workspace,
+      fleet,
+      experiment: node.id,
+    })
     fetch('/lazyexper/tree.json?' + params, {
       cache: 'no-store',
       signal: abort.signal,
@@ -80,8 +97,8 @@ export function Research({ node, path, workspace, online, sources, weights }) {
         if (!abort.signal.aborted) show(false)
       })
     return () => abort.abort()
-  }, [node.id, node.uuid, node.revision, workspace, online])
-  const url = swanLink(item?.swanlab_url)
+  }, [node.id, node.uuid, node.revision, workspace, fleet, online])
+  const url = trackingLink(item?.tracking_url ?? item?.swanlab_url)
   const summary = [
     path.join(' → '),
     node.name,
@@ -97,7 +114,9 @@ export function Research({ node, path, workspace, online, sources, weights }) {
     <aside aria-live="polite">
       <small>{path.join(' → ')}</small>
       <h2>{node.name}</h2>
-      <strong>{status(node)}</strong>
+      <span className="lx-state" data-status={node.status}>
+        {status(node)}
+      </span>
       {node.missing_parent && <p>来源暂不可用 · {node.origin?.uuid}</p>}
       {weights && (
         <p>权重来源 · {sources.map((r) => r.source_id).join(', ') || '无'}</p>
@@ -128,8 +147,29 @@ export function Research({ node, path, workspace, online, sources, weights }) {
                 <p>{item.conclusion || '待评价'}</p>
               </div>
               {url && (
-                <a href={url.href} target="_blank" rel="noopener noreferrer">
-                  查看 SwanLab ↗ · {url.hostname}
+                <a
+                  className="lx-link"
+                  title={url.href}
+                  href={url.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  <span>实验监控</span>
+                  <b>
+                    {url.protocol === 'http:' ? 'http://' : ''}
+                    {url.host}
+                  </b>
+                  <svg
+                    aria-hidden="true"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 20 20"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.5"
+                  >
+                    <path d="M9 4H4v12h12v-5M8 12l9-9m-6 0h6v6" />
+                  </svg>
                 </a>
               )}
               {item.changes?.length > 0 && (
@@ -146,7 +186,7 @@ export function Research({ node, path, workspace, online, sources, weights }) {
               {Object.entries(labels).map(
                 ([key, label]) =>
                   item[key] && (
-                    <div key={key}>
+                    <div className="lx-field" key={key}>
                       <small>{label}</small>
                       <p>{item[key]}</p>
                     </div>
@@ -166,7 +206,30 @@ export function Research({ node, path, workspace, online, sources, weights }) {
                   <small>{new Date(e.time).toLocaleString()}</small>
                   <br />
                   <b>{actions[e.kind] || e.kind}</b> {e.text || e.status}
-                  {e.fields && <pre>{JSON.stringify(e.fields, null, 2)}</pre>}
+                  {e.fields &&
+                    Object.entries(e.fields).map(([key, value]) => (
+                      <p key={key}>
+                        {{
+                          ...labels,
+                          status: '状态',
+                          name: '名称',
+                          tracking_url: '监控网址',
+                          swanlab_url: '监控网址',
+                          changes: '改动',
+                          tags: '标签',
+                          parent_id: '父实验',
+                          previous: '原父实验',
+                        }[key] || key}{' '}
+                        ·{' '}
+                        {key === 'status'
+                          ? states[value] || value
+                          : Array.isArray(value)
+                            ? value.join('、')
+                            : typeof value === 'object'
+                              ? JSON.stringify(value)
+                              : String(value)}
+                      </p>
+                    ))}
                   {e.kind === 'archive' && (e.archived ? '已归档' : '已恢复')}
                 </div>
               ))}

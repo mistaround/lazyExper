@@ -3,9 +3,19 @@ import React, { useState, useEffect } from 'react'
 import { Tree } from './Tree.jsx'
 import { parseTree } from './model.mjs'
 
-export function Panel({ workspace = '', demo = false }) {
+export function Panel({
+  workspace = '',
+  fleet = '0',
+  demo = false,
+  view,
+  Navigation,
+  projects,
+}) {
   const [snapshot, setTree] = useState(null)
-  const [selected, select] = useState(demo ? 'E4' : null)
+  const [selected, select] = useState(demo ? 'E4' : view?.selected)
+  useEffect(() => {
+    if (view) view.selected = selected
+  }, [view, selected])
   const [weights, toggle] = useState(false)
   const [revision, refresh] = useState(0)
   const [failed, fail] = useState(false)
@@ -51,9 +61,9 @@ export function Panel({ workspace = '', demo = false }) {
     const controller = new AbortController()
     fail(false)
     busy(true)
-    const queryString = workspace
-      ? '?workspace=' + encodeURIComponent(workspace)
-      : ''
+    const queryString = demo
+      ? ''
+      : '?' + new URLSearchParams({ workspace, fleet })
     fetch('/lazyexper/tree.json' + queryString, {
       cache: 'no-store',
       signal: controller.signal,
@@ -88,19 +98,42 @@ export function Panel({ workspace = '', demo = false }) {
         if (!controller.signal.aborted) busy(false)
       })
     return () => controller.abort()
-  }, [revision, workspace, auto, demo])
+  }, [revision, workspace, fleet, auto, demo])
   return (
-    <section className="lx" aria-label="Experiments">
+    <section className={demo ? 'lx' : 'lx lx-live'} aria-label="Experiments">
       <style>{css}</style>
+      {Navigation && <Navigation projects={projects} />}
       <header>
         <b>
-          lazyExper ·{' '}
+          {!demo && (
+            <svg
+              width="26"
+              height="26"
+              viewBox="0 0 26 26"
+              fill="none"
+              stroke="white"
+              strokeWidth="1.6"
+            >
+              <rect
+                width="26"
+                height="26"
+                rx="7"
+                fill="#09786f"
+                stroke="none"
+              />
+              <path d="M13 8v5H7v4m6-4h6v4" />
+              <circle cx="13" cy="7" r="2" />
+              <circle cx="7" cy="18" r="2" />
+              <circle cx="19" cy="18" r="2" />
+            </svg>
+          )}
+          {demo ? 'lazyExper · ' : '实验树 / '}
           {tree?.hosts ? tree.project_id : tree ? '模拟实验室' : 'Experiments'}
         </b>
         <small>
           {tree?.index.size ?? 0} 个实验 ·{' '}
           {!demo
-            ? '只读 · 30 秒刷新'
+            ? '每 30 秒刷新'
             : dirty
               ? '临时修改，重开即清空'
               : '页面操作仅供模拟'}
@@ -121,6 +154,18 @@ export function Panel({ workspace = '', demo = false }) {
             refresh((n) => n + 1)
           }}
         >
+          {!demo && (
+            <svg
+              width="15"
+              height="15"
+              viewBox="0 0 20 20"
+              stroke="currentColor"
+              strokeWidth="1.7"
+              fill="none"
+            >
+              <path d="M17 9a7 7 0 1 0-1 5M17 3v6h-6" />
+            </svg>
+          )}
           {loading ? '读取中…' : failed ? '重试' : '刷新'}
         </button>
       </header>
@@ -213,7 +258,16 @@ export function Panel({ workspace = '', demo = false }) {
       ) : tree ? (
         <Tree
           key={revision}
-          {...{ tree, selected: focus, weights, update, workspace, demo }}
+          {...{
+            tree,
+            selected: focus,
+            weights,
+            update,
+            workspace,
+            fleet,
+            demo,
+          }}
+          viewport={view?.viewport}
           refreshKey={revision}
           onSelect={select}
         />

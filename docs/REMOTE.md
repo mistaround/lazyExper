@@ -82,3 +82,11 @@ python3 "$F" clear
 在 Linux 云环境中用两个回环 OpenSSH 端口、独立 Git 克隆和 SQLite 账本验证。两端共享同一测试机的操作系统和用户身份，未使用真实 WSL 或外部算力设备。DSH Web 0.3.0-rc.4 实测了跨机路径、离线缓存和重新连接。另在 dsh-remote 2.1.2 中用两个测试镜像按 alpha → beta → alpha 切换会话，确认面板分别只显示对应主机的 E1。
 
 仓库根目录执行 `python3 -m unittest discover -s tests -v`。SSH 集成测试使用临时密钥和绑定回环地址的 sshd。系统缺少 sshd 时会跳过此项。容量测试使用 1 万条合成摘要，随机 UUID 和提交号使每次压缩大小略有差异。
+
+## 工程标签页与画布
+
+打开 Experiments 后，可在左侧「实验工程」或顶部标签页切换。窄侧栏使用顶部标签。按住画布或节点拖动可以平移，单击节点查看详情，点「定位当前实验」返回选中节点。切换工程只改变查看范围，Agent 执行命令仍需确认会话对应的主机和目录。
+
+- 跟随模式按 DSH 工作区展示，仍需精确匹配 LAZYEXPER_WORKSPACES 中的配置。不匹配的工作区仅显示提示。
+- 独立模式下，每个工程一个配置，同一工程的多台机器保留在同一份配置。WSL 可设置 `export LAZYEXPER_FLEET="$HOME/.config/lazyexper/pdm.json:$HOME/.config/lazyexper/color.json"`，重启 DSH。此时使用控制器请用 `python3 adapters/dsh/fleet.py --config "$HOME/.config/lazyexper/pdm.json" tree` 明确指定单个配置。
+- 每个工程只显示一张画布。更新各机器的 lazyexper.py 后，Agent 可在实际训练目录执行 `update E2 --job-id 123 --status queued`，确认运行后再记录运行状态及 `--tracking-url`。插件不代建端口转发，不会向网址发送请求。

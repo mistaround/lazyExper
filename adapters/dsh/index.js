@@ -79,7 +79,7 @@ export function registerSkill(skills) {
     provider: 'lazyexper',
     source: 'bundled',
     description:
-      '管理实验树、记录实验过程与报告、关联 SwanLab、检索研究结论与上下文。',
+      '起实验、提交训练、消融、续训、检查进度或分析结果时主动使用。启动前登记，提交后记录任务 ID、监控网址、阶段进展、产物和结论。',
     invocation: { modelInvocable: true, userInvocable: true },
     resourceBase: {
       kind: 'directory',
@@ -162,6 +162,35 @@ export function apply(ctx) {
           const workspace = params.get('workspace')
           const experiment = params.get('experiment')
           const config = process.env.LAZYEXPER_FLEET
+          const fleets = config?.split(delimiter) ?? []
+          if (params.has('projects')) {
+            let projects = null
+            if (!files && config) {
+              projects = await Promise.all(
+                fleets.map(async (file, i) => {
+                  if (!isAbsolute(file))
+                    throw Error('Expected absolute fleet path')
+                  const settings = JSON.parse(await readFile(file, 'utf8'))
+                  return {
+                    fleet: String(i),
+                    title: settings.project || basename(file),
+                  }
+                }),
+              )
+            } else if (!files && process.env.LAZYEXPER_LOCAL) {
+              projects = [{ title: basename(process.env.LAZYEXPER_LOCAL) }]
+            }
+            return Response.json(
+              { projects },
+              { headers: { 'Cache-Control': 'no-store' } },
+            )
+          }
+          const fleet = params.get('fleet') ?? '0'
+          if (
+            !/^([0-9]|[1-9][0-9]+)$/.test(fleet) ||
+            (config && !files && !fleets[fleet])
+          )
+            return new Response(null, { status: 400 })
           const pattern =
             files || config
               ? /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\/E[1-9]\d*$/
@@ -176,7 +205,7 @@ export function apply(ctx) {
                 (file) => snapshot(file, experiment),
               )
             : config
-              ? await snapshot(config, experiment)
+              ? await snapshot(fleets[fleet], experiment)
               : await localSnapshot(ctx, workspace, experiment)
           return new Response(body, {
             headers: {

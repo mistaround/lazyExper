@@ -5,7 +5,7 @@
 本地安装时在压缩包所在目录执行下列命令，然后打开 DSH 输出的本机地址。
 
 ```sh
-dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.2.0-alpha.1.tgz"
+dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.2.0-alpha.4.tgz"
 dsh web --no-open
 ```
 

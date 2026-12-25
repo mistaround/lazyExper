@@ -13,23 +13,40 @@ from urllib.parse import urlsplit
 import socket
 
 FIELDS = ("motivation", "hypothesis", "config_path", "training_command",
-          "swanlab_url", "output_dir", "checkpoint", "changes", "tags", "status")
-STATUSES = ("planned", "running", "paused", "completed", "failed", "cancelled")
+          "tracking_url", "job_id", "output_dir", "checkpoint", "changes", "tags", "status")
+STATUSES = ("planned", "queued", "running", "paused", "completed", "failed", "cancelled")
 VERDICTS = ("positive", "negative", "neutral", "unclear")
 IMPORT_FIELDS = ("motivation", "hypothesis", "config_path", "training_command",
-                 "swanlab_url", "output_dir", "checkpoint", "changes", "tags", "status",
+                 "tracking_url", "job_id", "output_dir", "checkpoint", "changes", "tags", "status",
                  "name", "conclusion", "verdict", "commit", "branch", "workspace", "host",
                  "artifacts", "reports", "evidence")
+
+
+def validate_link(patch):
+    if "tracking_url" not in patch:
+        return
+    value = patch["tracking_url"]
+    if not isinstance(value, str) or not value or len(value)>4000 or "\\" in value or any(
+            c.isspace() or not c.isprintable() for c in value):
+        raise ValueError("Expected a tracking URL without whitespace")
+    url = urlsplit(value)
+    if url.scheme not in ("https", "http") or not url.hostname or url.username is not None:
+        raise ValueError("Expected HTTP(S) URL without credentials")
+    if url.port == 0:
+        raise ValueError("Invalid URL port")
+
+
+def normalize_record(node):
+    if "swanlab_url" in node:
+        node.setdefault("tracking_url", node.pop("swanlab_url"))
+    return node
 
 
 def metadata(args):
     patch = {k: getattr(args, k) for k in FIELDS if getattr(args, k, None) is not None}
     if getattr(args, "name", None):
         patch["name"] = args.name
-    if "swanlab_url" in patch:
-        url = urlsplit(patch["swanlab_url"])
-        if url.scheme != "https" or not url.hostname or url.username is not None:
-            raise ValueError("Expected HTTPS URL without credentials")
+    validate_link(patch)
     return patch
 
 
@@ -37,13 +54,17 @@ def import_metadata(row, source):
     """Validate a historical row without copying configuration or log content."""
     if not isinstance(row, dict):
         raise ValueError("Expected object node")
+    if "swanlab_url" in row:
+        if "tracking_url" in row:
+            raise ValueError("Provide only one tracking URL")
+        row = normalize_record(row.copy())
     allowed = set(IMPORT_FIELDS) | {"source_id", "parent_id", "origin"}
     extra = sorted(set(row) - allowed)
     if extra:
         raise ValueError(f"Unsupported import field: {extra[0]}")
     patch = {}
     for key in ("motivation", "hypothesis", "config_path", "training_command",
-                "output_dir", "checkpoint", "conclusion", "name", "swanlab_url",
+                "output_dir", "checkpoint", "conclusion", "name", "tracking_url", "job_id",
                 "commit", "branch", "workspace", "host"):
         value = row.get(key)
         if value is None:
@@ -61,13 +82,7 @@ def import_metadata(row, source):
             raise ValueError(f"Expected bounded text list for {key}")
         if value:
             patch[key] = value
-    if "swanlab_url" in patch:
-        url = urlsplit(patch["swanlab_url"])
-        if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
-            raise ValueError("Expected HTTP(S) URL without credentials")
-        if url.scheme == "http" and url.hostname not in ("127.0.0.1", "localhost", "::1") \
-                and url.hostname not in ("10.50.155.78",):
-            raise ValueError("Plain HTTP SwanLab URLs are only allowed for trusted local/internal hosts")
+    validate_link(patch)
     status = row.get("status")
     if status is not None and status not in STATUSES:
         raise ValueError("Unknown status")
@@ -108,7 +123,7 @@ def import_metadata(row, source):
 def brief(node):
     return {k: node.get(k) for k in ("id", "name", "parent_id", "motivation",
             "hypothesis", "changes", "status", "verdict", "conclusion", "tags",
-            "archived", "commit", "swanlab_url", "origin")} | {
+            "archived", "commit", "tracking_url", "job_id", "origin")} | {
             "report_count": len(node["reports"])}
 
 
@@ -116,7 +131,7 @@ def render_report(node):
     title = f"# {node['id']} · {node['name']}"
     lines = [title, node.get("motivation"), node.get("hypothesis")]
     lines.extend("- " + text for text in node.get("changes", []))
-    for key in ("commit", "config_path", "training_command", "swanlab_url", "output_dir", "checkpoint"):
+    for key in ("commit", "config_path", "training_command", "tracking_url", "job_id", "output_dir", "checkpoint"):
         if node.get(key):
             lines.append(f"- {key} · {node[key]}")
     for run in node["runs"]:
@@ -190,7 +205,7 @@ def execute(args, db, folder):
         return {"project_id": project}
     def records():
         for key, body in db.execute("SELECT id,body FROM experiments ORDER BY rowid"):
-            yield key, json.loads(body)
+            yield key, normalize_record(json.loads(body))
 
     # Stream fleet reads so historical reports do not accumulate in memory.
     nodes = dict(records()) if command == "tree" else None
@@ -199,7 +214,7 @@ def execute(args, db, folder):
         if nodes is None:
             row = db.execute("SELECT body FROM experiments WHERE id=?", (key,)).fetchone()
             if row:
-                return json.loads(row[0])
+                return normalize_record(json.loads(row[0]))
             raise ValueError(f"Unknown experiment: {key}")
         if key not in nodes:
             raise ValueError(f"Unknown experiment: {key}")
@@ -212,6 +227,23 @@ def execute(args, db, folder):
 
     def identity(key):
         return uuid5(UUID(project), key).hex
+
+    if command == "register":
+        node = lookup(args.id)
+        if node.get("origin"):
+            raise ValueError("Cannot reparent an external origin")
+        cursor, seen = args.parent, {args.id}
+        while cursor is not None:
+            if cursor in seen:
+                raise ValueError("Cycle in ancestry")
+            seen.add(cursor)
+            cursor = lookup(cursor)["parent_id"]
+        previous = node["parent_id"]
+        if previous != args.parent:
+            node["parent_id"] = args.parent
+            event(node, "register", fields=dict(previous=previous, parent_id=args.parent))
+            save(node)
+        return dict(id=args.id, parent_id=args.parent, changed=previous != args.parent)
 
     if command == "import-history":
         payload_path = getattr(args, "file", None)
@@ -282,7 +314,7 @@ def execute(args, db, folder):
                         changes=list(patch.get("changes", [])), source_id=source_id,
                         evidence=list(patch.get("evidence", [])))
             for field in ("motivation", "hypothesis", "config_path", "training_command",
-                          "swanlab_url", "output_dir", "checkpoint"):
+                          "tracking_url", "job_id", "output_dir", "checkpoint"):
                 if field in patch:
                     node[field] = patch[field]
             if origin is not None:
@@ -379,9 +411,10 @@ def execute(args, db, folder):
                 lookup(args.weights)
         else:
             configs = [validate(json.loads(args.config.read_text(encoding="utf8")))] if args.config else [{}]
+        registration = lookup(args.parent) if command == "create" and args.parent is not None else parent
         params_for_request = vars(args) | {"config": None, "json": None}
         # Keep pre-0.2 idempotency keys valid when no new fields are supplied.
-        for field in FIELDS:
+        for field in (*FIELDS, "parent"):
             if params_for_request.get(field) is None:
                 params_for_request.pop(field, None)
         request = [params_for_request, configs]
@@ -392,7 +425,10 @@ def execute(args, db, folder):
             old = db.execute("SELECT params,result FROM requests WHERE id=?",
                              (args.request_id,)).fetchone()
             if old:
-                if old[0] != params:
+                previous = json.loads(old[0])
+                if "swanlab_url" in previous[0]:
+                    previous[0]["tracking_url"] = previous[0].pop("swanlab_url")
+                if encode(previous) != params:
                     raise ValueError("Request ID conflict")
                 return json.loads(old[1])
         if not parent and args.config and git("status", "--porcelain", "--untracked-files=no"):
@@ -403,7 +439,7 @@ def execute(args, db, folder):
         for i, config in enumerate(configs):
             key = f"E{count + i + 1}"
             node = dict(id=key, name=args.name or (args.set[i] if args.set else args.changes[0]), config=config,
-                        parent_id=parent["id"] if parent else None, commit=commit,
+                        parent_id=registration["id"] if registration else None, commit=commit,
                         weights=getattr(args, "weights", None), runs=[], events=[],
                         reports=[], artifacts=[], conclusion=None)
             node.update(status="planned", verdict=None, archived=False,
@@ -495,10 +531,14 @@ def main():
     commands = parser.add_subparsers(dest="command", required=True)
     for name in (
         "init create fork update archive context search detail tree summary source show "
-        "diff compare run log attach conclude report import-history"
+        "diff compare run log attach conclude report import-history register"
     ).split():
         cmd = commands.add_parser(name)
         cmd.add_argument("--json", action="store_true", help="JSON is the default")
+        if name == "register":
+            position = cmd.add_mutually_exclusive_group(required=True)
+            position.add_argument("--parent")
+            position.add_argument("--root", action="store_true")
         if name == "import-history":
             cmd.add_argument("--file", type=Path)
             cmd.add_argument("--dry-run", action="store_true")
@@ -506,6 +546,8 @@ def main():
             for field in FIELDS:
                 if field in ("tags", "changes"):
                     cmd.add_argument("--"+field[:-1], dest=field, action="append")
+                elif field == "tracking_url":
+                    cmd.add_argument("--tracking-url", "--swanlab-url", dest=field)
                 elif field == "status":
                     cmd.add_argument("--status", choices=STATUSES)
                 else:
@@ -515,6 +557,7 @@ def main():
             cmd.add_argument("--request-id")
         if name == "create":
             cmd.add_argument("--config", type=Path)
+            cmd.add_argument("--parent")
         elif name == "fork":
             cmd.add_argument("base")
             cmd.add_argument("--set", action="append", default=[])

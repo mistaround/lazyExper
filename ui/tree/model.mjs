@@ -58,3 +58,23 @@ export function diff(before, after) {
     .filter((key) => before[key] !== after[key])
     .map((key) => [key, before[key], after[key]])
 }
+
+// Reserve one column per leaf so independent baselines never interleave.
+export function layoutForest(nodes) {
+  const children = new Map(nodes.map((n) => [n.id, []]))
+  const roots = []
+  for (const n of nodes) (children.get(n.parent_id) ?? roots).push(n.id)
+  const coords = new Map()
+  let columns = 0,
+    levels = 0
+  function place(id, depth) {
+    const branch = children.get(id)
+    const left = columns
+    if (!branch.length) columns++
+    for (const child of branch) place(child, depth + 1)
+    levels = Math.max(levels, depth + 1)
+    coords.set(id, [(left + columns) * 134, depth * 164 + 82])
+  }
+  roots.forEach((id) => place(id, 0))
+  return { coords, width: columns * 268, height: levels * 164 }
+}

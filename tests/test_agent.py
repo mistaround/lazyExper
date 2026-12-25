@@ -47,3 +47,33 @@ class AgentWorkflow(unittest.TestCase):
             self.assertEqual(len(cli("search", "复查", "--all")), 1)
             cli("archive", "E2", "--restore")
             self.assertEqual(len(cli("search", "复查")), 1)
+
+    def test_tracking_and_parent_registration(self):
+        with TemporaryDirectory() as tmp:
+            def cli(*args, **kwargs):
+                return call(tmp, *args, **kwargs)
+
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            subprocess.run(["git", "-c", "user.name=Test", "-c", "user.email=t@example.org",
+                            "commit", "--allow-empty", "-qm", "base"], cwd=tmp, check=True)
+            cli("init")
+            cli("create", "--name", "基线")
+            cli("create", "--parent", "E1", "--name", "低学习率", "--status", "queued",
+                "--job-id", "1234", "--tracking-url", "http://localhost:6006/#scalars")
+            child = cli("context", "E2")["path"][-1]
+            self.assertEqual(child["parent_id"], "E1")
+            self.assertEqual(child["job_id"], "1234")
+            self.assertEqual(child["tracking_url"], "http://localhost:6006/#scalars")
+            cli("register", "E1", "--parent", "E2", fails=True)
+            cli("register", "E2", "--root")
+            self.assertIsNone(cli("show","E2")["parent_id"])
+            self.assertTrue(cli("register","E2","--parent","E1")["changed"])
+            self.assertFalse(cli("register","E2","--parent","E1")["changed"])
+            for url in ["https://wandb.ai/team/project/runs/x", "http://training.local:3000/jobs/1"]:
+                cli("update", "E2", "--tracking-url", url)
+                self.assertIn(url, cli("report", "E2")["markdown"])
+                self.assertNotIn(url, str(cli("summary")))
+            for url in ["javascript:alert(1)", "https://user:token@host/run", "file:///etc",
+                        "http://host:99999", "http://abc def/path"]:
+                cli("update", "E2", "--tracking-url", url, fails=True)
+            self.assertEqual(cli("detail","E2")["tracking_url"], "http://training.local:3000/jobs/1")
