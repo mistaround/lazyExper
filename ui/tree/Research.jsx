@@ -43,12 +43,14 @@ const actions = {
   report: '报告',
   archive: '归档状态',
   run: '模拟运行',
+  import: '历史导入',
 }
 
 function swanLink(value) {
   try {
     const url = new URL(value)
-    return url.protocol === 'https:' && !url.username && !url.password
+    return (url.protocol === 'https:' || (url.protocol === 'http:' && ['127.0.0.1', 'localhost', '::1', '10.50.155.78'].includes(url.hostname))) &&
+      !url.username && !url.password
       ? url
       : null
   } catch {

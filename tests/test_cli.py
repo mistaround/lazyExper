@@ -44,3 +44,44 @@ class Lifecycle(unittest.TestCase):
                 self.assertEqual(call(worktree, "tree")["project_id"], data["project_id"])
                 self.assertEqual(node["runs"], [])
             self.assertEqual(len(call(repo, "tree")["nodes"]), 7)
+
+
+class HistoryImport(unittest.TestCase):
+    def test_import_is_idempotent_and_keeps_manual_nodes(self):
+        import json
+
+        with tempfile.TemporaryDirectory() as root:
+            repo = Path(root) / "demo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+            subprocess.run(["git", "-c", "user.name=Demo", "-c", "user.email=a@example.invalid",
+                            "commit", "--allow-empty", "-qm", "base"], cwd=repo, check=True)
+            from examples.simulate import call as run
+            run(repo, "init")
+            manual = run(repo, "create", "--name", "manual")
+            payload = {"schema_version": 1, "nodes": [
+                {"source_id": "s7", "name": "S7", "config_path": "cfg/s7.yaml", "status": "completed"},
+                {"source_id": "mix", "name": "Mixed", "parent_id": "s7", "changes": ["baseline"],
+                 "status": "running", "swanlab_url": "http://127.0.0.1:8000/run"},
+                {"source_id": "remote", "name": "Remote",
+                 "origin": {"uuid": "a" * 32, "project_id": "b" * 32, "id": "E1", "commit": "c" * 40},
+                 "commit": "c" * 40, "status": "completed"},
+            ]}
+            # call() has no stdin; invoke the adapter CLI directly for the payload.
+            import subprocess as sp, sys
+            adapter_cli = Path(__file__).resolve().parents[1] / "adapters/dsh/lazyexper.py"
+            p = sp.run([sys.executable, str(adapter_cli),
+                        "import-history", "--json"], cwd=repo, input=json.dumps(payload),
+                       text=True, capture_output=True, check=True)
+            data = json.loads(p.stdout)["data"]["imported"]
+            ids = {row["source_id"]: row["id"] for row in data}
+            tree = run(repo, "tree")
+            self.assertEqual(len(tree["nodes"]), 4)
+            self.assertEqual(tree["nodes"][0]["id"], manual["created"][0]["id"])
+            mix = next(n for n in tree["nodes"] if n["name"] == "Mixed")
+            self.assertEqual(mix["parent_id"], ids["s7"])
+            self.assertEqual(mix["status"], "running")
+            p2 = sp.run([sys.executable, str(adapter_cli),
+                         "import-history", "--json"], cwd=repo, input=json.dumps(payload),
+                        text=True, capture_output=True, check=True)
+            self.assertEqual({r["source_id"]: r["id"] for r in json.loads(p2.stdout)["data"]["imported"]}, ids)

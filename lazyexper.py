@@ -16,6 +16,10 @@ FIELDS = ("motivation", "hypothesis", "config_path", "training_command",
           "swanlab_url", "output_dir", "checkpoint", "changes", "tags", "status")
 STATUSES = ("planned", "running", "paused", "completed", "failed", "cancelled")
 VERDICTS = ("positive", "negative", "neutral", "unclear")
+IMPORT_FIELDS = ("motivation", "hypothesis", "config_path", "training_command",
+                 "swanlab_url", "output_dir", "checkpoint", "changes", "tags", "status",
+                 "name", "conclusion", "verdict", "commit", "branch", "workspace", "host",
+                 "artifacts", "reports", "evidence")
 
 
 def metadata(args):
@@ -26,6 +30,78 @@ def metadata(args):
         url = urlsplit(patch["swanlab_url"])
         if url.scheme != "https" or not url.hostname or url.username is not None:
             raise ValueError("Expected HTTPS URL without credentials")
+    return patch
+
+
+def import_metadata(row, source):
+    """Validate a historical row without copying configuration or log content."""
+    if not isinstance(row, dict):
+        raise ValueError("Expected object node")
+    allowed = set(IMPORT_FIELDS) | {"source_id", "parent_id", "origin"}
+    extra = sorted(set(row) - allowed)
+    if extra:
+        raise ValueError(f"Unsupported import field: {extra[0]}")
+    patch = {}
+    for key in ("motivation", "hypothesis", "config_path", "training_command",
+                "output_dir", "checkpoint", "conclusion", "name", "swanlab_url",
+                "commit", "branch", "workspace", "host"):
+        value = row.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, str) or len(value) > 4000:
+            raise ValueError(f"Expected bounded text for {key}")
+        if value.strip():
+            patch[key] = value.strip()
+    for key in ("changes", "tags", "artifacts", "reports", "evidence"):
+        value = row.get(key)
+        if value is None:
+            continue
+        if not isinstance(value, list) or any(
+                not isinstance(item, str) or len(item) > 20000 for item in value):
+            raise ValueError(f"Expected bounded text list for {key}")
+        if value:
+            patch[key] = value
+    if "swanlab_url" in patch:
+        url = urlsplit(patch["swanlab_url"])
+        if url.scheme not in ("http", "https") or not url.hostname or url.username is not None:
+            raise ValueError("Expected HTTP(S) URL without credentials")
+        if url.scheme == "http" and url.hostname not in ("127.0.0.1", "localhost", "::1") \
+                and url.hostname not in ("10.50.155.78",):
+            raise ValueError("Plain HTTP SwanLab URLs are only allowed for trusted local/internal hosts")
+    status = row.get("status")
+    if status is not None and status not in STATUSES:
+        raise ValueError("Unknown status")
+    verdict = row.get("verdict")
+    if verdict is not None and verdict not in VERDICTS:
+        raise ValueError("Unknown verdict")
+    if verdict is not None and not patch.get("conclusion"):
+        raise ValueError("A verdict requires a conclusion")
+    if patch.get("name") == "" or "name" in patch and not patch["name"]:
+        raise ValueError("Expected non-empty name")
+    source_id = row.get("source_id")
+    if source_id is not None and (not isinstance(source_id, str) or not source_id.strip()):
+        raise ValueError("Expected non-empty source_id")
+    parent_id = row.get("parent_id")
+    if parent_id is not None and (not isinstance(parent_id, str) or not parent_id.strip()):
+        raise ValueError("Expected non-empty parent_id")
+    origin = row.get("origin")
+    if origin is not None:
+        if not isinstance(origin, dict) or set(origin) != {"uuid", "project_id", "id", "commit"}:
+            raise ValueError("Expected origin with uuid, project_id, id and commit")
+        if not all(isinstance(origin[k], str) and origin[k] for k in origin):
+            raise ValueError("Expected text origin fields")
+        if not re.fullmatch(r"[0-9a-f]{32}", origin["uuid"]):
+            raise ValueError("Expected 32-hex origin uuid")
+        if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", origin["commit"]):
+            raise ValueError("Expected full origin commit")
+        if not re.fullmatch(r"E[1-9][0-9]*", origin["id"]):
+            raise ValueError("Expected origin experiment id")
+    patch.update(status=status or "planned", verdict=verdict)
+    patch["_source_id"] = source_id or patch.get("config_path") or patch.get("name")
+    if not patch["_source_id"]:
+        raise ValueError("Expected source_id")
+    patch["_parent_id"] = parent_id
+    patch["_origin"] = origin
     return patch
 
 
@@ -100,7 +176,8 @@ def simulate(node, folder, fail):
 
 def execute(args, db, folder):
     command = args.command
-    readonly = command in ("detail", "search", "context", "summary", "tree", "source", "show", "diff", "compare")
+    readonly = command in ("detail", "search", "context", "summary", "tree", "source",
+                           "show", "diff", "compare", "import-history")
     db.execute("BEGIN" if readonly else "BEGIN IMMEDIATE")
     if command == "init":
         db.execute("CREATE TABLE IF NOT EXISTS project(id TEXT)")
@@ -135,6 +212,87 @@ def execute(args, db, folder):
 
     def identity(key):
         return uuid5(UUID(project), key).hex
+
+    if command == "import-history":
+        payload_path = getattr(args, "file", None)
+        if payload_path:
+            payload = json.loads(Path(payload_path).read_text(encoding="utf8"))
+        else:
+            payload = json.load(sys.stdin)
+        if not isinstance(payload, dict) or payload.get("schema_version") != 1 \
+                or not isinstance(payload.get("nodes"), list):
+            raise ValueError("Expected import payload {schema_version: 1, nodes: [...]}")
+        source_names = {}
+        rows = []
+        for row in payload["nodes"]:
+            patch = import_metadata(row, None)
+            source_id = patch.pop("_source_id")
+            if source_id in source_names:
+                raise ValueError(f"Duplicate source_id: {source_id}")
+            parent_id = patch.pop("_parent_id")
+            origin = patch.pop("_origin")
+            source_names[source_id] = source_id
+            rows.append((source_id, patch, parent_id, origin))
+        existing = dict(records())
+        imported = {}
+        by_source = {}
+        for key, node in existing.items():
+            sid = node.get("source_id")
+            if sid:
+                by_source[sid] = key
+        seen_origins = set()
+        for source_id, patch, parent_id, origin in rows:
+            if origin is not None:
+                uid = origin["uuid"]
+                if uid in seen_origins:
+                    raise ValueError(f"Duplicate origin uuid: {uid}")
+                seen_origins.add(uid)
+        for source_id, patch, parent_id, origin in rows:
+            if source_id in by_source:
+                imported[source_id] = by_source[source_id]
+        for source_id, patch, parent_id, origin in rows:
+            if source_id in imported:
+                continue
+            if not patch["name"]:
+                raise ValueError(f"Expected name for {source_id}")
+            parent_key = None
+            if origin is not None:
+                parent_key = None
+            elif parent_id is not None:
+                if parent_id not in source_names:
+                    raise ValueError(f"Unknown parent_id {parent_id} for {source_id}")
+                parent_key = imported.get(parent_id)
+                if parent_key is None:
+                    raise ValueError(f"Parent appears after child: {source_id}")
+            if getattr(args, "dry_run", False):
+                imported[source_id] = f"preview:{source_id}"
+                continue
+            if origin is not None:
+                if not patch.get("commit"):
+                    raise ValueError(f"Remote origin needs commit: {source_id}")
+            count = db.execute("SELECT COUNT(*) FROM experiments").fetchone()[0]
+            key = f"E{count + 1}"
+            node = dict(id=key, name=patch["name"], config={}, parent_id=parent_key,
+                        commit=patch.get("commit"), weights=None, runs=[], events=[],
+                        reports=list(patch.get("reports", [])), artifacts=list(patch.get("artifacts", [])),
+                        conclusion=patch.get("conclusion"), status=patch.get("status", "planned"),
+                        verdict=patch.get("verdict"), archived=False,
+                        host=patch.get("host", ""), workspace=patch.get("workspace", ""),
+                        branch=patch.get("branch", ""), tags=list(patch.get("tags", [])),
+                        changes=list(patch.get("changes", [])), source_id=source_id,
+                        evidence=list(patch.get("evidence", [])))
+            for field in ("motivation", "hypothesis", "config_path", "training_command",
+                          "swanlab_url", "output_dir", "checkpoint"):
+                if field in patch:
+                    node[field] = patch[field]
+            if origin is not None:
+                node["origin"] = origin
+            event(node, "import", text="历史实验导入")
+            save(node)
+            imported[source_id] = key
+        result = {"imported": [dict(source_id=source_id, id=key)
+                               for source_id, key in imported.items()]}
+        return result
 
     if command == "search":
         query = args.query.casefold()
@@ -335,9 +493,15 @@ class Parser(argparse.ArgumentParser):
 def main():
     parser = Parser()
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in "init create fork update archive context search detail tree summary source show diff compare run log attach conclude report".split():
+    for name in (
+        "init create fork update archive context search detail tree summary source show "
+        "diff compare run log attach conclude report import-history"
+    ).split():
         cmd = commands.add_parser(name)
         cmd.add_argument("--json", action="store_true", help="JSON is the default")
+        if name == "import-history":
+            cmd.add_argument("--file", type=Path)
+            cmd.add_argument("--dry-run", action="store_true")
         if name in ("create", "fork", "update"):
             for field in FIELDS:
                 if field in ("tags", "changes"):
@@ -360,7 +524,7 @@ def main():
         elif name == "search":
             cmd.add_argument("query")
             cmd.add_argument("--all", action="store_true")
-        elif name not in ("init", "tree", "summary"):
+        elif name not in ("init", "tree", "summary", "import-history"):
             cmd.add_argument("id")
             if name in ("diff", "compare"):
                 cmd.add_argument("other")
