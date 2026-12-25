@@ -1,8 +1,25 @@
-import React from 'react'
+import React, { useSyncExternalStore } from 'react'
+import { selectedWorkspace } from './selection.mjs'
 import { Panel } from '../../ui/tree/Panel.jsx'
 
-export const inject = ['slots', 'locale']
+export const inject = ['slots', 'locale', 'sessions', 'workspaces']
 export function apply(ctx) {
+  const sessions = ctx.get('sessions').list
+  const workspaces = ctx.get('workspaces').list
+  const subscribe = (notify) => {
+    const a = sessions.subscribe(notify)
+    const b = workspaces.subscribe(notify)
+    return () => {
+      a()
+      b()
+    }
+  }
+  const current = () =>
+    selectedWorkspace(sessions.getSnapshot(), workspaces.getSnapshot())
+  function BoundPanel() {
+    const workspace = useSyncExternalStore(subscribe, current)
+    return <Panel key={workspace} workspace={workspace} />
+  }
   const id = 'lazyexper'
   const labels = { title: 'Experiments' }
   ctx.effect(() => ctx.locale.register(id, { en: labels, zh: labels }))
@@ -13,7 +30,7 @@ export function apply(ctx) {
         key: id,
         locale: id,
       },
-      Panel,
+      BoundPanel,
     ),
   )
   ctx.slots.inject('sidebar.panellist', () =>

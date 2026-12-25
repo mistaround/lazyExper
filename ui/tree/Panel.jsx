@@ -3,7 +3,7 @@ import React, { useState, useEffect } from 'react'
 import { Tree } from './Tree.jsx'
 import { parseTree } from './model.mjs'
 
-export function Panel() {
+export function Panel({ workspace = '' }) {
   const [tree, setTree] = useState(null)
   const [selected, select] = useState('E4')
   const [weights, toggle] = useState(false)
@@ -23,7 +23,10 @@ export function Panel() {
     const controller = new AbortController()
     fail(false)
     busy(true)
-    fetch('/lazyexper/tree.json', {
+    const queryString = workspace
+      ? '?workspace=' + encodeURIComponent(workspace)
+      : ''
+    fetch('/lazyexper/tree.json' + queryString, {
       cache: 'no-store',
       signal: controller.signal,
     })
@@ -34,8 +37,13 @@ export function Panel() {
       .then(parseTree)
       .then((data) => {
         if (controller.signal.aborted) return
+        const preferred =
+          data.activeHost &&
+          [...data.index.values()].find((n) => n.host === data.activeHost)
         select((id) =>
-          data.index.has(id) ? id : data.index.keys().next().value,
+          data.index.has(id)
+            ? id
+            : (preferred?.id ?? data.index.keys().next().value),
         )
         setTree(data)
       })
@@ -49,12 +57,15 @@ export function Panel() {
         if (!controller.signal.aborted) busy(false)
       })
     return () => controller.abort()
-  }, [revision])
+  }, [revision, workspace])
   return (
     <section className="lx" aria-label="Experiments">
       <style>{css}</style>
       <header>
-        <b>lazyExper · {tree?.hosts ? tree.project_id : '模拟实验室'}</b>
+        <b>
+          lazyExper ·{' '}
+          {tree?.hosts ? tree.project_id : tree ? '模拟实验室' : 'Experiments'}
+        </b>
         <small>
           {tree?.index.size ?? 0} 个实验 ·{' '}
           {tree?.hosts
@@ -84,6 +95,7 @@ export function Panel() {
       </header>
       {tree?.hosts && (
         <div className="lx-fleet">
+          {tree.activeHost && <b>dsh-remote · {tree.activeHost}</b>}
           {Object.entries(tree.hosts).map(([host, h]) => (
             <span key={host} data-state={h.state}>
               {host} ·{' '}
@@ -136,7 +148,7 @@ export function Panel() {
         </div>
       )}
       {tree && !tree.index.size ? (
-        <p>暂无可用实验，请检查服务器状态或初始化项目。</p>
+        <p>{tree.notice || '暂无可用实验，请检查服务器状态或初始化项目。'}</p>
       ) : tree ? (
         <Tree
           key={revision}

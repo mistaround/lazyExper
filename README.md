@@ -6,7 +6,7 @@
 
 ## WSL 与远端服务器
 
-见 [多服务器设置与 SSH 验证](docs/REMOTE.md)。配置 LAZYEXPER_FLEET 后，DSH 读取各台机器的独立账本，显示跨机实验树和离线状态。默认演示流程如下。
+见 [多服务器设置与 SSH 验证](docs/REMOTE.md)。配置 LAZYEXPER_FLEET 后，DSH 读取各台机器的独立账本，显示跨机实验树和离线状态。使用 dsh-remote 的用户可通过 [LAZYEXPER_WORKSPACES](docs/REMOTE.md) 让实验面板跟随当前会话。默认演示流程如下。
 
 ## 三分钟体验
 
@@ -75,6 +75,6 @@ python3 tests/browser.py
 
 ## 分发 DSH 插件
 
-在根目录执行 `npm ci`、`npm test`、`npm run pack:dsh`。生成的 dist/mistaround-dsh-plugin-lazyexper-0.1.0-alpha.1.tgz 可直接交给其他 DSH Web 用户，按[插件说明](adapters/dsh/README.md)安装。无需先发布到 npm。包中不含 Python CLI、用户数据库或本地导出副本。发布前请检查 examples/tree.json 只含演示数据。
+在根目录执行 `npm ci`、`npm test`、`npm run pack:dsh`。生成的 dist/mistaround-dsh-plugin-lazyexper-0.1.0-alpha.2.tgz 可直接交给其他 DSH Web 用户，按[插件说明](adapters/dsh/README.md)安装。无需先发布到 npm。包中不含 Python CLI、用户数据库或本地导出副本。发布前请检查 examples/tree.json 只含演示数据。
 
 GitHub Packages 的包名为 `@mistaround/dsh-plugin-lazyexper`，预览通道为 next。使用仓库源安装时需要配置 @mistaround 对应的 https://npm.pkg.github.com 并使用具有 read:packages 权限的 GitHub 凭据。也可以直接从 [GitHub Releases](https://github.com/mistaround/lazyExper/releases) 下载 .tgz，用上面的本地包方式安装。源码目录保留 private 标记，打包命令在临时目录生成可发布的清单。

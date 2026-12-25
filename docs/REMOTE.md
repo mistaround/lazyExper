@@ -2,7 +2,7 @@
 
 ![两个 OpenSSH 服务的实验树](ssh-live.png)
 
-WSL 上的 DSH Web 通过系统 OpenSSH 按需读取摘要。每台服务器有各自的 Git 仓库和 SQLite 账本。无需共享目录、对外 HTTP 服务或常驻远端 Agent。当前面板只读，创建和跨机派生由命令行完成。未设置 LAZYEXPER_FLEET 时继续使用本地模拟模式。
+WSL 上的 DSH Web 通过系统 OpenSSH 按需读取摘要。每台服务器有各自的 Git 仓库和 SQLite 账本。无需共享目录、对外 HTTP 服务或常驻远端 Agent。当前面板只读，创建和跨机派生由命令行完成。未设置 LAZYEXPER_FLEET 和 LAZYEXPER_WORKSPACES 时继续使用本地模拟模式。
 
 ## 准备环境
 
@@ -43,6 +43,27 @@ python3 "$F" fork gpu-a/E1 --to gpu-b --set lr=0.0005 --request-id trial-01 --ap
 
 安装本地插件后，在设置了上述环境变量的终端执行 `dsh web --no-open`。已运行的 DSH 需要重启。插件只用固定命令读取 tree。点击 Experiments 的刷新可见新记录。仅向受信任用户开放这个 DSH 实例。远端模式仍使用模拟运行指标。超过 150 个节点时只绘制所选节点最近 40 层主路径，按别名、名称或 ID 搜索，候选框最多列出 200 项。
 
+## 跟随 dsh-remote 工作区（从 alpha.2 开始）
+
+![在 beta 工作区查看实验](dsh-remote-follow.png)
+
+适用于在 WSL 用 dsh-remote 切换项目的场景。沿用前面的准备步骤，每个逻辑项目一份配置。项目可有多个 SSH 主机。先在 dsh-remote 内用与配置相同的 SSH config 别名打开远程仓库根目录，确保在启动 DSH 的 WSL 用户下也能用 OpenSSH 非交互登录。仅保存在 dsh-remote 中的登录密码不会被读取。
+
+在同一个终端里选择要允许跟随的配置。已有单个项目时仅设置第一行。多个项目时用冒号分隔文件绝对路径。
+
+```sh
+export LAZYEXPER_WORKSPACES="$HOME/.config/lazyexper/fleet.json"
+# export LAZYEXPER_WORKSPACES="$HOME/.config/lazyexper/pdm.json:$HOME/.config/lazyexper/dehalo.json"
+dsh web --no-open
+```
+
+1. 在 DSH 打开某个远程工作区的会话，再点击 Experiments。面板顶部显示项目名和 dsh-remote 主机别名。若项目配置含多台服务器，仍会读取同项目的全部主机，优先选中当前主机的实验。
+2. 客户端只传递主会话所属的工作区 ID。服务端通过 DSH Workspace Registry 取回本地镜像目录，在 dshRemote API v1 的 listRemoteProjects() 中匹配。SSH 别名和远端目录必须同时、完全匹配一份本地配置，不按同名目录或最后登录的机器猜测。工作区 ID 切换时会清空上个面板并取消旧请求的显示。
+3. 如果打开的是普通本地目录、只打开项目子目录、重复绑定、未安装兼容插件或没有选中会话，面板会提示无法匹配。此时不会显示其他项目或改用默认主机。修改配置或重新绑定同一工作区后点击刷新。
+4. 若要恢复独立模式，执行 `unset LAZYEXPER_WORKSPACES`，再设置 LAZYEXPER_FLEET 并重启 DSH。控制器的 tree、show 和 fork 命令始终通过 --config 或 LAZYEXPER_FLEET 指定项目，不跟随浏览器会话。
+
+跟随模式仅复用工作区信息。dsh-remote 2.1.2 的公开宿主 API v1 不提供通用命令执行接口。插件不读取其凭据、不修改其配置，也不代管工作树。仅对可信用户开放此 DSH 实例，工作区选择不是多用户权限隔离机制。
+
 ## 离线与空间控制
 
 - 同名 E1 以 gpu-a/E1 和 gpu-b/E1 区分。跨机来源由远端账本项目 UUID 和短 ID 生成的稳定 UUID 匹配。来源离线且无缓存时，子节点会显示来源不可用，不会误连到同名节点。
@@ -58,6 +79,6 @@ python3 "$F" clear
 
 ## 验证范围
 
-在 Linux 云环境中用两个回环 OpenSSH 端口、独立 Git 克隆和 SQLite 账本验证。两端共享同一测试机的操作系统和用户身份，未使用真实 WSL 或外部算力设备。DSH Web 0.3.0-rc.4 实测了跨机路径、离线缓存和重新连接。当前没有接入 DSH 私有连接管理器。
+在 Linux 云环境中用两个回环 OpenSSH 端口、独立 Git 克隆和 SQLite 账本验证。两端共享同一测试机的操作系统和用户身份，未使用真实 WSL 或外部算力设备。DSH Web 0.3.0-rc.4 实测了跨机路径、离线缓存和重新连接。另在 dsh-remote 2.1.2 中用两个测试镜像按 alpha → beta → alpha 切换会话，确认面板分别只显示对应主机的 E1。
 
 仓库根目录执行 `python3 -m unittest discover -s tests -v`。SSH 集成测试使用临时密钥和绑定回环地址的 sshd。系统缺少 sshd 时会跳过此项。容量测试使用 1 万条合成摘要，随机 UUID 和提交号使每次压缩大小略有差异。

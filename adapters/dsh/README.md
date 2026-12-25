@@ -5,7 +5,7 @@
 本地安装时在压缩包所在目录执行下列命令，然后打开 DSH 输出的本机地址。
 
 ```sh
-dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.1.0-alpha.1.tgz"
+dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.1.0-alpha.2.tgz"
 dsh web --no-open
 ```
 
@@ -14,3 +14,7 @@ dsh web --no-open
 ## WSL 远端模式
 
 WSL 安装 Python 3.10+ 与 OpenSSH 客户端，远端准备好 Python 3.10+、Git 和源码仓库中的 lazyexper.py。按仓库 docs/REMOTE.md 配置后，在启动 DSH 的终端中指定 LAZYEXPER_FLEET 指向本地配置文件的绝对路径。Experiments 会切换到远端只读摘要，手动刷新时重新查询。仅对受信任的本地用户开放该 DSH 实例。未设置变量时仍使用内置演示。
+
+### 跟随 dsh-remote 工作区（可选）
+
+使用 dsh-remote 2.1.2 时，可把 LAZYEXPER_WORKSPACES 设置为一份或多份 fleet.json 的绝对路径，在 WSL 中用冒号分隔。打开远端会话后进入 Experiments。插件根据 SSH 别名和远端目录精确选择项目，仍使用系统 OpenSSH 读取摘要。此设置优先于 LAZYEXPER_FLEET，匹配失败会显示提示。详见仓库 docs/REMOTE.md。

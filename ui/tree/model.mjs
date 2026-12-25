@@ -42,7 +42,14 @@ export function parseTree(response) {
   for (const r of relations)
     if (!index.has(r.source_id) || !index.has(r.target_id))
       throw Error('引用节点缺失')
-  return { index, relations, project_id, hosts }
+  return {
+    index,
+    relations,
+    project_id,
+    hosts,
+    activeHost: response.data.activeHost,
+    notice: response.data.notice,
+  }
 }
 
 // M0 configurations are flat JSON objects with scalar values.

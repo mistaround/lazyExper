@@ -8,6 +8,7 @@ import { parseTree } from '../ui/tree/model.mjs'
 
 test('DSH resource reads its own file on each request and releases registration', async (t) => {
   delete process.env.LAZYEXPER_FLEET
+  delete process.env.LAZYEXPER_WORKSPACES
   const dir = await mkdtemp(join(tmpdir(), 'lazyexper-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const script = join(dir, 'index.mjs')
