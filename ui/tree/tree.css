@@ -227,3 +227,39 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.lx .lx-fleet + p {
+  margin: 32px;
+  padding: 24px;
+  background: white;
+  border: 1px solid #dae5ee;
+  border-radius: 12px;
+}
+.lx .lx-fleet ~ .lx-body {
+  height: calc(100% - 137px);
+  min-height: 460px;
+}
+.lx aside {
+  overflow: auto;
+}
+.lx aside a {
+  color: #0b766f;
+  text-decoration: underline;
+}
+.lx aside p {
+  white-space: pre-wrap;
+}
+.lx aside .lx-score p {
+  margin: 8px 0 0;
+}
+.lx .lx-fleet label input {
+  width: auto;
+  margin: 0 4px;
+}
+.lx .lx-fleet ~ .lx-body .lx-node {
+  height: 86px;
+}
+@container (max-width:780px) {
+  .lx .lx-fleet ~ .lx-body {
+    height: auto;
+  }
+}

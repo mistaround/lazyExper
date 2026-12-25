@@ -1,8 +1,18 @@
 import React from 'react'
+import { Research, status } from './Research.jsx'
 import { Details, score } from './Details.jsx'
 import { ancestry } from './model.mjs'
 
-export function Tree({ tree, selected, onSelect, weights, update }) {
+export function Tree({
+  tree,
+  selected,
+  onSelect,
+  weights,
+  update,
+  workspace,
+  demo,
+  refreshKey,
+}) {
   const canvas = React.useRef(null)
   React.useEffect(() => {
     const active = canvas.current?.querySelector('[aria-pressed=true]')
@@ -86,19 +96,38 @@ export function Tree({ tree, selected, onSelect, weights, update }) {
                   <small>
                     {node.id} ·{' '}
                     {tree.hosts ? '' : (node.parent_id ?? 'ROOT') + ' · '}
-                    {score(node)}
+                    {demo ? score(node) : status(node)}
                   </small>
                   <strong>{node.name}</strong>
+                  {!demo && node.change && (
+                    <small title={node.change}>{node.change}</small>
+                  )}
                 </button>
               )
             })}
           </div>
         </div>
-        <Details
-          key={selected}
-          node={current}
-          {...{ tree, path, sources, weights, update }}
-        />
+        {demo ? (
+          <Details
+            key={selected}
+            node={current}
+            {...{ tree, path, sources, weights, update }}
+          />
+        ) : (
+          <Research
+            key={[
+              current.uuid,
+              current.revision,
+              refreshKey,
+              tree.hosts[current.host]?.state,
+            ].join('/')}
+            node={current}
+            online={['online', 'uncached'].includes(
+              tree.hosts[current.host ?? 'local']?.state,
+            )}
+            {...{ path, workspace, sources, weights }}
+          />
+        )}
       </div>
     </>
   )

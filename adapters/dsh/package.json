@@ -1,6 +1,6 @@
 {
   "name": "@mistaround/dsh-plugin-lazyexper",
-  "version": "0.1.0-alpha.2",
+  "version": "0.2.0-alpha.1",
   "private": true,
   "type": "module",
   "main": "index.js",
@@ -21,7 +21,7 @@
       "patch": "./cordis.patch.yml"
     }
   },
-  "description": "Experiment lineage, configuration comparisons and simulated ablations for DSH Web",
+  "description": "Agent-managed research ledger and read-only experiment tree for DSH Web",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/mistaround/lazyExper.git",
@@ -32,11 +32,16 @@
     "fleet.py",
     "client.js",
     "cordis.patch.yml",
-    "tree.json",
-    "README.md"
+    "README.md",
+    "lazyexper.py",
+    "skills/lazyexper/SKILL.md",
+    "cli.js"
   ],
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",
     "tag": "next"
+  },
+  "bin": {
+    "lazyexper": "cli.js"
   }
 }

@@ -2,25 +2,101 @@ import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { promisify } from 'node:util'
-import { delimiter, isAbsolute } from 'node:path'
+import { basename, delimiter, isAbsolute } from 'node:path'
 
 const exec = promisify(execFile)
 const pending = new Map()
-async function snapshot(config) {
-  if (!config) return readFile(new URL('./tree.json', import.meta.url))
-  if (!pending.has(config)) {
+async function snapshot(config, experiment) {
+  const key = JSON.stringify([config, experiment])
+  if (!pending.has(key)) {
     const script = fileURLToPath(new URL('./fleet.py', import.meta.url))
+    const args = experiment ? ['detail', experiment] : ['tree']
     pending.set(
-      config,
-      exec('python3', ['-I', script, '--config', config, 'tree'], {
+      key,
+      exec('python3', ['-I', script, '--config', config, ...args], {
         timeout: 60000,
         maxBuffer: 16 * 1024 * 1024,
       })
         .then(({ stdout }) => stdout)
-        .finally(() => pending.delete(config)),
+        .finally(() => pending.delete(key)),
     )
   }
-  return pending.get(config)
+  return pending.get(key)
+}
+
+const cli = fileURLToPath(new URL('./lazyexper.py', import.meta.url))
+async function localSnapshot(ctx, id, experiment) {
+  const root =
+    process.env.LAZYEXPER_LOCAL ||
+    (id && ctx.get('workspaceRegistry')?.get(id)?.path)
+  if (!root || !isAbsolute(root))
+    return empty('打开 Git 工作区，或设置 LAZYEXPER_FLEET 连接远端。')
+  if (!process.env.LAZYEXPER_LOCAL) {
+    const remote = ctx.get('dshRemote')
+    if (
+      remote?.listRemoteProjects &&
+      (await remote.listRemoteProjects()).some((p) => p.dir === root)
+    )
+      return empty(
+        '远端工作区，请设置 LAZYEXPER_WORKSPACES。不要在本地镜像初始化。',
+      )
+  }
+  const args = experiment ? ['detail', experiment] : ['summary']
+  let result
+  try {
+    result = JSON.parse(
+      (
+        await exec('python3', ['-I', cli, ...args], {
+          cwd: root,
+          timeout: 15000,
+          maxBuffer: 16 * 1024 * 1024,
+        })
+      ).stdout,
+    )
+  } catch (err) {
+    if (!experiment && err.stdout?.includes('not a git repository'))
+      return empty('请先打开 Git 工程。')
+    throw err
+  }
+  if (experiment) return JSON.stringify(result)
+  const data = result.data
+  if (data.initialized === false)
+    return empty(
+      '尚未初始化。请让 Agent 在当前 Git 工程执行 lazyExper init 并登记基线。',
+    )
+  data.project_id = basename(root)
+  data.hosts = { local: { state: 'online' } }
+  data.relations = data.nodes
+    .filter((n) => n.weights)
+    .map((n) => ({ type: 'weights', source_id: n.weights, target_id: n.id }))
+  return JSON.stringify(result)
+}
+
+export function registerSkill(skills) {
+  const locator = new URL('./skills/lazyexper/SKILL.md', import.meta.url)
+  const base = {
+    name: 'lazyexper',
+    provider: 'lazyexper',
+    source: 'bundled',
+    description:
+      '管理实验树、记录实验过程与报告、关联 SwanLab、检索研究结论与上下文。',
+    invocation: { modelInvocable: true, userInvocable: true },
+    resourceBase: {
+      kind: 'directory',
+      path: fileURLToPath(new URL('./', locator)),
+    },
+  }
+  skills.registerProvider(() => ({
+    name: 'lazyexper',
+    list: async () => [{ ...base, rank: 600, locator }],
+    get: async () => ({
+      ...base,
+      content:
+        (await readFile(locator, 'utf8')).replace(/^---[\s\S]*?---\s*/, '') +
+        '\n仅供本机工程使用的已安装脚本路径为 ' +
+        JSON.stringify(cli),
+    }),
+  }))
 }
 
 function empty(notice) {
@@ -71,9 +147,10 @@ export async function workspaceSnapshot(ctx, id, files, load = snapshot) {
   return JSON.stringify(response)
 }
 
-export const inject = ['webServer']
+export const inject = ['webServer', 'skills']
 
 export function apply(ctx) {
+  registerSkill(ctx.skills)
   ctx.effect(() =>
     ctx.webServer.register({
       kind: 'exact',
@@ -81,13 +158,26 @@ export function apply(ctx) {
       async resource(request) {
         const files = process.env.LAZYEXPER_WORKSPACES
         try {
+          const params = new URL(request.url).searchParams
+          const workspace = params.get('workspace')
+          const experiment = params.get('experiment')
+          const config = process.env.LAZYEXPER_FLEET
+          const pattern =
+            files || config
+              ? /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\/E[1-9]\d*$/
+              : /^E[1-9]\d*$/
+          if (experiment !== null && !pattern.test(experiment))
+            return new Response(null, { status: 400 })
           const body = files
             ? await workspaceSnapshot(
                 ctx,
-                new URL(request.url).searchParams.get('workspace'),
+                workspace,
                 files.split(delimiter),
+                (file) => snapshot(file, experiment),
               )
-            : await snapshot(process.env.LAZYEXPER_FLEET)
+            : config
+              ? await snapshot(config, experiment)
+              : await localSnapshot(ctx, workspace, experiment)
           return new Response(body, {
             headers: {
               'Content-Type': 'application/json',
@@ -96,7 +186,7 @@ export function apply(ctx) {
           })
         } catch {
           return new Response(null, {
-            status: files || process.env.LAZYEXPER_FLEET ? 502 : 404,
+            status: 502,
           })
         }
       },

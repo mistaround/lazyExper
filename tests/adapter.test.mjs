@@ -1,22 +1,37 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtemp, copyFile, writeFile, rm } from 'node:fs/promises'
+import { mkdtemp, cp, copyFile, rm, access } from 'node:fs/promises'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseTree } from '../ui/tree/model.mjs'
 
-test('DSH resource reads its own file on each request and releases registration', async (t) => {
-  delete process.env.LAZYEXPER_FLEET
-  delete process.env.LAZYEXPER_WORKSPACES
+test('DSH exposes a skill and reads a real local ledger without initializing it', async (t) => {
+  for (const key of ['FLEET', 'WORKSPACES', 'LOCAL'])
+    delete process.env['LAZYEXPER_' + key]
   const dir = await mkdtemp(join(tmpdir(), 'lazyexper-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const script = join(dir, 'index.mjs')
-  const data = join(dir, 'tree.json')
   await copyFile(new URL('../adapters/dsh/index.js', import.meta.url), script)
+  await cp(
+    new URL('../adapters/dsh/skills', import.meta.url),
+    join(dir, 'skills'),
+    { recursive: true },
+  )
+  await copyFile(
+    new URL('../lazyexper.py', import.meta.url),
+    join(dir, 'lazyexper.py'),
+  )
   const { apply } = await import(pathToFileURL(script))
-  let route, dispose
+  let route, dispose, provider
   apply({
+    get: () => undefined,
+    skills: {
+      registerProvider(fn) {
+        provider = fn()
+      },
+    },
     effect(register) {
       dispose = register()
     },
@@ -29,17 +44,42 @@ test('DSH resource reads its own file on each request and releases registration'
       },
     },
   })
+  assert.equal((await provider.list())[0].name, 'lazyexper')
+  assert.ok((await provider.get()).content.includes(join(dir, 'lazyexper.py')))
   assert.equal(route.path, '/lazyexper/tree.json')
-  assert.equal((await route.resource()).status, 404)
-  await copyFile(new URL('../examples/tree.json', import.meta.url), data)
-  const response = await (await route.resource()).json()
-  assert.equal(parseTree(response).index.size, 4)
-  response.data.nodes[1].name = 'changed'
-  await writeFile(data, JSON.stringify(response))
-  assert.equal(
-    parseTree(await (await route.resource()).json()).index.get('E2').name,
-    'changed',
+  const read = (params = '') =>
+    route.resource(new Request('http://localhost' + route.path + params))
+  const tree = async () => parseTree(await (await read()).json())
+  assert.equal((await tree()).index.size, 0)
+  process.env.LAZYEXPER_LOCAL = dir
+  execFileSync('git', ['init', '-q'], { cwd: dir })
+  execFileSync(
+    'git',
+    [
+      '-c',
+      'user.name=Test',
+      '-c',
+      'user.email=test@example.org',
+      'commit',
+      '-qm',
+      'init',
+      '--allow-empty',
+    ],
+    { cwd: dir },
   )
+  assert.equal((await tree()).index.size, 0)
+  await assert.rejects(access(join(dir, '.git/lazyexper')))
+  const cli = (...args) =>
+    execFileSync('python3', ['lazyexper.py', ...args], { cwd: dir })
+  cli('init')
+  cli('create', '--name', 'baseline')
+  const node = (await tree()).index.get('E1')
+  assert.equal(node.name, 'baseline')
+  cli('log', 'E1', 'observation')
+  const result = await (await read('?experiment=E1')).json()
+  assert.equal(result.data.uuid, node.uuid)
+  assert.equal(result.data.events.at(-1).text, 'observation')
+  assert.equal((await read('?experiment=../other')).status, 400)
   dispose()
   assert.equal(route, undefined)
 })

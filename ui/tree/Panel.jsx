@@ -3,15 +3,43 @@ import React, { useState, useEffect } from 'react'
 import { Tree } from './Tree.jsx'
 import { parseTree } from './model.mjs'
 
-export function Panel({ workspace = '' }) {
-  const [tree, setTree] = useState(null)
-  const [selected, select] = useState('E4')
+export function Panel({ workspace = '', demo = false }) {
+  const [snapshot, setTree] = useState(null)
+  const [selected, select] = useState(demo ? 'E4' : null)
   const [weights, toggle] = useState(false)
   const [revision, refresh] = useState(0)
   const [failed, fail] = useState(false)
   const [query, search] = useState('')
   const [loading, busy] = useState(true)
+  const [auto, poll] = useState(0)
+  const [includeArchived, include] = useState(false)
+  useEffect(() => {
+    if (demo) return
+    const timer = setInterval(() => {
+      if (!document.hidden && !loading) poll((n) => n + 1)
+    }, 30000)
+    return () => clearInterval(timer)
+  }, [demo, loading])
   const [dirty, mark] = useState(false)
+  const tree = React.useMemo(() => {
+    if (!snapshot || includeArchived || demo) return snapshot
+    const ids = new Set()
+    for (const row of snapshot.index.values()) {
+      if (row.archived) continue
+      let id = row.id
+      while (id && !ids.has(id)) {
+        ids.add(id)
+        id = snapshot.index.get(id).parent_id
+      }
+    }
+    return {
+      ...snapshot,
+      index: new Map([...snapshot.index].filter(([id]) => ids.has(id))),
+    }
+  }, [snapshot, includeArchived, demo])
+  const focus = tree?.index.has(selected)
+    ? selected
+    : tree?.index.keys().next().value
   function update(nodes, id) {
     const index = new Map(tree.index)
     for (const n of nodes) index.set(n.id, n)
@@ -34,7 +62,10 @@ export function Panel({ workspace = '' }) {
         if (!response.ok) throw Error('加载失败')
         return response.json()
       })
-      .then(parseTree)
+      .then((data) => {
+        if (!demo && !data.data?.hosts) throw Error('Expected live ledger')
+        return parseTree(data)
+      })
       .then((data) => {
         if (controller.signal.aborted) return
         const preferred =
@@ -57,7 +88,7 @@ export function Panel({ workspace = '' }) {
         if (!controller.signal.aborted) busy(false)
       })
     return () => controller.abort()
-  }, [revision, workspace])
+  }, [revision, workspace, auto, demo])
   return (
     <section className="lx" aria-label="Experiments">
       <style>{css}</style>
@@ -68,8 +99,8 @@ export function Panel({ workspace = '' }) {
         </b>
         <small>
           {tree?.index.size ?? 0} 个实验 ·{' '}
-          {tree?.hosts
-            ? '远端只读'
+          {!demo
+            ? '只读 · 30 秒刷新'
             : dirty
               ? '临时修改，重开即清空'
               : '页面操作仅供模拟'}
@@ -104,6 +135,7 @@ export function Panel({ workspace = '' }) {
                   online: '在线',
                   uncached: '在线 · 缓存不可写',
                   cached: '离线缓存',
+                  uninitialized: '待初始化',
                   offline: '离线',
                   error: '读取失败',
                 }[h.state]
@@ -112,6 +144,14 @@ export function Panel({ workspace = '' }) {
                 ' ' + new Date(h.fetched * 1000).toLocaleString()}
             </span>
           ))}
+          <label>
+            <input
+              type="checkbox"
+              checked={includeArchived}
+              onChange={(e) => include(e.target.checked)}
+            />{' '}
+            包括归档
+          </label>
           {tree.index.size > 0 && (
             <>
               <input
@@ -122,19 +162,28 @@ export function Panel({ workspace = '' }) {
               />
               <select
                 aria-label="定位实验"
-                value={selected ?? ''}
-                onChange={(e) => select(e.target.value)}
+                value={query ? '' : (focus ?? '')}
+                onChange={(e) => {
+                  select(e.target.value)
+                  search('')
+                }}
               >
                 <option disabled value="">
                   选择实验
                 </option>
                 {[...tree.index.values()]
-                  .filter(
-                    (n) =>
-                      n.id === selected ||
-                      (n.id + ' ' + n.name)
-                        .toLowerCase()
-                        .includes(query.toLowerCase()),
+                  .filter((n) =>
+                    (
+                      n.id +
+                      ' ' +
+                      n.name +
+                      ' ' +
+                      (n.tags || []).join(' ') +
+                      ' ' +
+                      (n.change || '')
+                    )
+                      .toLowerCase()
+                      .includes(query.toLowerCase()),
                   )
                   .slice(0, 200)
                   .map((n) => (
@@ -147,12 +196,25 @@ export function Panel({ workspace = '' }) {
           )}
         </div>
       )}
+      {tree?.hosts &&
+        Object.values(tree.hosts).some((h) => h.state === 'uninitialized') && (
+          <p>
+            请让 Agent 在待初始化的远端 Git 工程执行 lazyExper
+            init，再登记基线。
+          </p>
+        )}
       {tree && !tree.index.size ? (
-        <p>{tree.notice || '暂无可用实验，请检查服务器状态或初始化项目。'}</p>
+        <p>
+          {tree.notice ||
+            (snapshot.index.size
+              ? '所有实验都已归档。'
+              : '暂无可用实验。请检查连接，或让 Agent 用 create 登记基线。')}
+        </p>
       ) : tree ? (
         <Tree
           key={revision}
-          {...{ tree, selected, weights, update }}
+          {...{ tree, selected: focus, weights, update, workspace, demo }}
+          refreshKey={revision}
           onSelect={select}
         />
       ) : failed ? (

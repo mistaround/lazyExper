@@ -9,6 +9,45 @@ from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4, uuid5
 import re
+from urllib.parse import urlsplit
+import socket
+
+FIELDS = ("motivation", "hypothesis", "config_path", "training_command",
+          "swanlab_url", "output_dir", "checkpoint", "changes", "tags", "status")
+STATUSES = ("planned", "running", "paused", "completed", "failed", "cancelled")
+VERDICTS = ("positive", "negative", "neutral", "unclear")
+
+
+def metadata(args):
+    patch = {k: getattr(args, k) for k in FIELDS if getattr(args, k, None) is not None}
+    if getattr(args, "name", None):
+        patch["name"] = args.name
+    if "swanlab_url" in patch:
+        url = urlsplit(patch["swanlab_url"])
+        if url.scheme != "https" or not url.hostname or url.username is not None:
+            raise ValueError("Expected HTTPS URL without credentials")
+    return patch
+
+
+def brief(node):
+    return {k: node.get(k) for k in ("id", "name", "parent_id", "motivation",
+            "hypothesis", "changes", "status", "verdict", "conclusion", "tags",
+            "archived", "commit", "swanlab_url", "origin")} | {
+            "report_count": len(node["reports"])}
+
+
+def render_report(node):
+    title = f"# {node['id']} · {node['name']}"
+    lines = [title, node.get("motivation"), node.get("hypothesis")]
+    lines.extend("- " + text for text in node.get("changes", []))
+    for key in ("commit", "config_path", "training_command", "swanlab_url", "output_dir", "checkpoint"):
+        if node.get(key):
+            lines.append(f"- {key} · {node[key]}")
+    for run in node["runs"]:
+        lines.append(f"- 模拟 {run['id']} · {run['status']} · {run.get('error', run.get('accuracy'))}")
+    lines.extend([node["conclusion"] or "待评价", *node["artifacts"]])
+    return "\n\n".join(filter(None, lines))
+
 
 
 def encode(value):
@@ -61,7 +100,7 @@ def simulate(node, folder, fail):
 
 def execute(args, db, folder):
     command = args.command
-    readonly = command in ("summary", "tree", "source", "show", "diff", "compare")
+    readonly = command in ("detail", "search", "context", "summary", "tree", "source", "show", "diff", "compare")
     db.execute("BEGIN" if readonly else "BEGIN IMMEDIATE")
     if command == "init":
         db.execute("CREATE TABLE IF NOT EXISTS project(id TEXT)")
@@ -77,7 +116,7 @@ def execute(args, db, folder):
             yield key, json.loads(body)
 
     # Stream fleet reads so historical reports do not accumulate in memory.
-    nodes = None if command in ("summary", "show", "source") else dict(records())
+    nodes = dict(records()) if command == "tree" else None
 
     def lookup(key):
         if nodes is None:
@@ -97,18 +136,45 @@ def execute(args, db, folder):
     def identity(key):
         return uuid5(UUID(project), key).hex
 
+    if command == "search":
+        query = args.query.casefold()
+        return [brief(n) for _, n in records()
+                if (args.all or not n.get("archived")) and
+                query in encode([*brief(n).values(), n["events"], n["reports"]]).casefold()]
+    if command == "context":
+        chain, seen = [], set()
+        key = args.id
+        while key:
+            if key in seen:
+                raise ValueError("Cycle in ancestry")
+            seen.add(key)
+            item = lookup(key)
+            chain.append(brief(item))
+            key = item["parent_id"]
+        node = lookup(args.id)
+        return dict(project_id=project, path=chain[::-1], recent_events=node["events"][-5:],
+                    latest_report=node["reports"][-1] if node["reports"] else None,
+                    references=node["artifacts"], config_path=node.get("config_path"),
+                    training_command=node.get("training_command"), output_dir=node.get("output_dir"),
+                    checkpoint=node.get("checkpoint"))
+    if command == "detail":
+        node = lookup(args.id)
+        return {k: v for k, v in node.items() if k not in ("config", "runs")} | {
+            "uuid": identity(args.id), "project_id": project}
     if command == "summary":
         # Only export bounded metadata. Keep reports, file paths and logs remote.
         rows = []
         for key, node in records():
-            last = node["runs"][-1:]
+            changes = node.get("changes", [])
+            summary = dict(status=node.get("status","planned"), verdict=node.get("verdict"),
+                           archived=node.get("archived",False), tags=[tag[:64] for tag in node.get("tags", [])[:10]],
+                           change=changes[0][:120] if changes else "",
+                           revision=node["events"][-1]["time"] if node["events"] else "")
+
             rows.append(dict(id=key, uuid=identity(key), parent_id=node["parent_id"],
                              origin=node.get("origin"), name=node["name"][:128],
                              commit=node["commit"], weights=node.get("weights"),
-                             config={k: v for k, v in node["config"].items()
-                                     if k in ("lr", "augment")},
-                             runs=[{k: r[k] for k in ("status", "accuracy") if k in r}
-                                   for r in last]))
+                             config={}, **summary))
         return dict(project_id=project, nodes=rows)
     if command == "source":
         node = lookup(args.id)
@@ -119,6 +185,8 @@ def execute(args, db, folder):
                  for n in nodes.values() if n.get("weights")]
         return dict(project_id=project, nodes=list(nodes.values()), relations=edges)
     if command in ("create", "fork"):
+        if args.name is not None and not args.name.strip():
+            raise ValueError("Expected non-empty experiment name")
         origin = None
         parent = None
         if command == "fork":
@@ -139,7 +207,9 @@ def execute(args, db, folder):
             else:
                 parent = lookup(args.base)
         if parent:
-            configs = []
+            if not args.set and not args.changes and not args.name:
+                raise ValueError("Supply --change or --name for a logical fork")
+            configs = [] if args.set else [parent["config"]]
             for change in args.set:
                 key, sep, raw = change.partition("=")
                 if not sep or not key or key != args.set[0].partition("=")[0]:
@@ -150,8 +220,13 @@ def execute(args, db, folder):
             if args.weights:
                 lookup(args.weights)
         else:
-            configs = [validate(json.loads(args.config.read_text(encoding="utf8")))]
-        request = [vars(args) | {"config": None, "json": None}, configs]
+            configs = [validate(json.loads(args.config.read_text(encoding="utf8")))] if args.config else [{}]
+        params_for_request = vars(args) | {"config": None, "json": None}
+        # Keep pre-0.2 idempotency keys valid when no new fields are supplied.
+        for field in FIELDS:
+            if params_for_request.get(field) is None:
+                params_for_request.pop(field, None)
+        request = [params_for_request, configs]
         if origin:
             request.append(origin)
         params = encode(request)
@@ -162,16 +237,23 @@ def execute(args, db, folder):
                 if old[0] != params:
                     raise ValueError("Request ID conflict")
                 return json.loads(old[1])
-        if not parent and git("status", "--porcelain", "--untracked-files=no"):
+        if not parent and args.config and git("status", "--porcelain", "--untracked-files=no"):
             raise ValueError("Commit tracked changes before freezing the baseline")
         commit = parent["commit"] if parent else git("rev-parse", "HEAD")
         batch = []
+        count = db.execute("SELECT COUNT(*) FROM experiments").fetchone()[0]
         for i, config in enumerate(configs):
-            key = f"E{len(nodes) + i + 1}"
-            node = dict(id=key, name=args.name or args.set[i], config=config,
+            key = f"E{count + i + 1}"
+            node = dict(id=key, name=args.name or (args.set[i] if args.set else args.changes[0]), config=config,
                         parent_id=parent["id"] if parent else None, commit=commit,
                         weights=getattr(args, "weights", None), runs=[], events=[],
                         reports=[], artifacts=[], conclusion=None)
+            node.update(status="planned", verdict=None, archived=False,
+                        host=socket.gethostname(), workspace=git("rev-parse","--show-toplevel"),
+                        branch=git("branch","--show-current"), tags=[], changes=[])
+            node.update(metadata(args))
+            if getattr(args, "set", None):
+                node["changes"] = [*node["changes"], args.set[i]]
             if origin:
                 node["origin"] = origin
             if getattr(args, "worktree", False):
@@ -208,18 +290,39 @@ def execute(args, db, folder):
         result = simulate(node, folder, args.fail)
     else:
         result = node
-        if command == "attach":
+        if command == "update":
+            patch = metadata(args)
+            if args.capture_git:
+                patch.update(commit=git("rev-parse", "HEAD"), branch=git("branch","--show-current"),
+                             workspace=git("rev-parse","--show-toplevel"), host=socket.gethostname())
+            if not patch:
+                raise ValueError("No fields supplied")
+            node.update(patch)
+        elif command == "archive":
+            node["archived"] = not args.restore
+        elif command == "attach":
             node["artifacts"].append(args.text)
         elif command == "conclude":
             node["conclusion"] = args.text
+            if args.verdict:
+                node["verdict"] = args.verdict
         elif command == "report":
-            lines = [f"# {node['id']} · {node['name']}（模拟）", encode(node["config"])]
-            for run in node["runs"]:
-                lines.append(f"- {run['id']} · {run['status']} · {run.get('error', run.get('accuracy'))}")
-            lines += [node["conclusion"] or "待评价", *node["artifacts"]]
-            node["reports"].append("\n\n".join(lines))
-            result = dict(version=len(node["reports"]), markdown=node["reports"][-1])
-        event(node, command, text=getattr(args, "text", None))
+            if args.file:
+                body = sys.stdin.read() if args.file == "-" else Path(args.file).read_text(encoding="utf8")
+            else:
+                body = render_report(node)
+            if not body.strip():
+                raise ValueError("Empty report")
+            node["reports"].append(body)
+            result = dict(version=len(node["reports"]), markdown=body)
+        extra = {}
+        if command == "update":
+            extra["fields"] = patch
+        if command == "archive":
+            extra["archived"] = node["archived"]
+        if command == "conclude":
+            extra["verdict"] = node.get("verdict")
+        event(node, command, text=getattr(args, "text", None), **extra)
     save(node)
     return result
 
@@ -232,26 +335,46 @@ class Parser(argparse.ArgumentParser):
 def main():
     parser = Parser()
     commands = parser.add_subparsers(dest="command", required=True)
-    for name in "init create fork tree summary source show diff compare run log attach conclude report".split():
+    for name in "init create fork update archive context search detail tree summary source show diff compare run log attach conclude report".split():
         cmd = commands.add_parser(name)
         cmd.add_argument("--json", action="store_true", help="JSON is the default")
+        if name in ("create", "fork", "update"):
+            for field in FIELDS:
+                if field in ("tags", "changes"):
+                    cmd.add_argument("--"+field[:-1], dest=field, action="append")
+                elif field == "status":
+                    cmd.add_argument("--status", choices=STATUSES)
+                else:
+                    cmd.add_argument("--"+field.replace("_","-"))
         if name in ("create", "fork"):
             cmd.add_argument("--name", required=name == "create")
             cmd.add_argument("--request-id")
         if name == "create":
-            cmd.add_argument("--config", type=Path, required=True)
+            cmd.add_argument("--config", type=Path)
         elif name == "fork":
             cmd.add_argument("base")
-            cmd.add_argument("--set", action="append", required=True)
+            cmd.add_argument("--set", action="append", default=[])
             cmd.add_argument("--weights")
             cmd.add_argument("--dry-run", action="store_true")
             cmd.add_argument("--worktree", metavar="PARENT_DIRECTORY")
+        elif name == "search":
+            cmd.add_argument("query")
+            cmd.add_argument("--all", action="store_true")
         elif name not in ("init", "tree", "summary"):
             cmd.add_argument("id")
             if name in ("diff", "compare"):
                 cmd.add_argument("other")
             if name in ("log", "attach", "conclude"):
                 cmd.add_argument("text")
+            if name == "update":
+                cmd.add_argument("--name")
+                cmd.add_argument("--capture-git", action="store_true")
+            if name == "report":
+                cmd.add_argument("--file")
+            if name == "archive":
+                cmd.add_argument("--restore", action="store_true")
+            if name == "conclude":
+                cmd.add_argument("--verdict", choices=VERDICTS)
             if name == "run":
                 cmd.add_argument("--fail", action="store_true")
     data = error = None
@@ -262,6 +385,10 @@ def main():
         if args.command == "init":
             folder.mkdir(exist_ok=True)
         elif not path.exists():
+            if args.command == "summary":
+                print(encode(dict(schema_version=1, ok=True, error=None,
+                                  data=dict(initialized=False, project_id=None, nodes=[]))))
+                return 0
             raise ValueError("Run init first")
         with sqlite3.connect(path, timeout=10) as db:
             data = execute(args, db, folder)

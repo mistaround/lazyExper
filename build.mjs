@@ -24,7 +24,7 @@ async function buildPlugin(directory) {
     },
     footer: { js: 'return module.exports;}});' },
   })
-  await copyFile('examples/tree.json', join(directory, 'tree.json'))
+  await copyFile('lazyexper.py', join(directory, 'lazyexper.py'))
 }
 
 // Stage only the distributable files. Never ship a local user's exported tree.
@@ -41,12 +41,18 @@ if (process.argv.includes('--pack')) {
     )
     for (const file of [
       'index.js',
+      'cli.js',
       'fleet.py',
       'cordis.patch.yml',
       'README.md',
     ]) {
       await copyFile(join('adapters/dsh', file), join(stage, file))
     }
+    await mkdir(join(stage, 'skills/lazyexper'), { recursive: true })
+    await copyFile(
+      'adapters/dsh/skills/lazyexper/SKILL.md',
+      join(stage, 'skills/lazyexper/SKILL.md'),
+    )
     await buildPlugin(stage)
     await mkdir('dist', { recursive: true })
     execFileSync(
@@ -80,7 +86,7 @@ if (process.argv.includes('--pack')) {
   import React from 'react'
   import {createRoot} from 'react-dom/client'
   import {Panel} from './ui/tree/Panel.jsx'
-  createRoot(document.body).render(React.createElement(Panel))
+  createRoot(document.body).render(React.createElement(Panel,{demo:true}))
 `,
     },
     outfile: 'dist/demo.js',

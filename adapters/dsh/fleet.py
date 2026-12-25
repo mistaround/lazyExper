@@ -105,6 +105,8 @@ def collect(settings, cache):
                                      settings.get("ssh_config")]).encode()).hexdigest()
         try:
             data = remote(settings, host, ["summary"])
+            if data.get("initialized") is False:
+                return "uninitialized", None
             data["fetched"] = int(time.time())
             try:
                 cache.access(key, data)
@@ -152,12 +154,14 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("tree", "stats", "clear"):
         sub.add_parser(name)
-    show = sub.add_parser("show")
-    show.add_argument("source")
+    for name in ("detail", "show", "context"):
+        sub.add_parser(name).add_argument("source")
     fork = sub.add_parser("fork")
     fork.add_argument("source")
     fork.add_argument("--to", required=True)
-    fork.add_argument("--set", action="append", required=True)
+    fork.add_argument("--set", action="append", default=[])
+    fork.add_argument("--name")
+    fork.add_argument("--change", action="append", default=[])
     fork.add_argument("--request-id", required=True)
     fork.add_argument("--apply", action="store_true")
     args = parser.parse_args()
@@ -175,11 +179,15 @@ def main():
             host, key = args.source.split("/")
             if not re.fullmatch("E[1-9][0-9]*", key):
                 raise ValueError("Use host/E1")
-            if args.command == "show":
-                data = remote(settings, host, ["show", key])
+            if args.command in ("detail", "show", "context"):
+                data = remote(settings, host, [args.command, key])
             else:
                 origin = remote(settings, host, ["source", key])
                 command = ["fork", "@remote", "--request-id", args.request_id]
+                if args.name:
+                    command.extend(["--name", args.name])
+                for change in args.change:
+                    command.extend(["--change", change])
                 for change in args.set:
                     command.extend(["--set", change])
                 if not args.apply:

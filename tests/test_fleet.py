@@ -139,6 +139,12 @@ class FleetTests(unittest.TestCase):
             fleet("fork","alpha/E2","--to","beta","--set","lr=0.001",
                   "--request-id","missing","--apply",fails=True)
             self.assertEqual(len(call(Path(tmp)/"beta/repo demo","tree")["nodes"]),2)
+            detail = fleet("detail", "beta/E2")
+            self.assertNotIn("config", detail)
+            self.assertEqual(fleet("context", "beta/E2")["path"][0]["origin"]["id"], "E1")
+            preview = fleet("fork", "alpha/E1", "--to", "beta", "--name", "试验",
+                            "--change", "学习率减半", "--request-id", "logical")
+            self.assertEqual(preview["preview"][0]["changes"], ["学习率减半"])
             stop("alpha")
             self.assertEqual(fleet("tree")["hosts"]["alpha"]["state"], "cached")
             fleet(*args, "--apply", fails=True)

@@ -1,11 +1,11 @@
 # lazyExper for DSH Web
 
-在 Experiments 面板浏览实验树、对比配置、模拟批量消融、导出 Markdown 报告。此预览包使用内置样例，无需 Python 或训练平台账号。页面操作仅保留到面板关闭。持久化 Python CLI 单独位于源码仓库。
+需要 DSH Web 0.3.0-rc.4、Git 和 Python 3.10+。插件自带 CLI 和 lazyexper Skill，Agent 通过命令记录，Experiments 面板只读。升级前停止 DSH Web 并移除旧插件，保留远端账本。
 
 本地安装时在压缩包所在目录执行下列命令，然后打开 DSH 输出的本机地址。
 
 ```sh
-dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.1.0-alpha.2.tgz"
+dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.2.0-alpha.1.tgz"
 dsh web --no-open
 ```
 
@@ -13,7 +13,7 @@ dsh web --no-open
 
 ## WSL 远端模式
 
-WSL 安装 Python 3.10+ 与 OpenSSH 客户端，远端准备好 Python 3.10+、Git 和源码仓库中的 lazyexper.py。按仓库 docs/REMOTE.md 配置后，在启动 DSH 的终端中指定 LAZYEXPER_FLEET 指向本地配置文件的绝对路径。Experiments 会切换到远端只读摘要，手动刷新时重新查询。仅对受信任的本地用户开放该 DSH 实例。未设置变量时仍使用内置演示。
+WSL 安装 Python 3.10+ 与 OpenSSH 客户端，远端准备好 Python 3.10+、Git 和源码仓库中的 lazyexper.py。按仓库 docs/REMOTE.md 配置后，在启动 DSH 的终端中指定 LAZYEXPER_FLEET 指向本地配置文件的绝对路径。Experiments 会切换到远端只读摘要，选中节点时读取详情，页面可见时约每 30 秒刷新。仅对受信任的本地用户开放该 DSH 实例。请将包内 lazyexper.py 同步到各台远端，并将实际路径告知 Agent。未配置远端时使用 DSH 当前本地 Git 工作区，也可以用 LAZYEXPER_LOCAL 指定本地仓库绝对路径。首次登记请让 Agent 确认主机和目录，再执行 init 和 create。
 
 ### 跟随 dsh-remote 工作区（可选）
 

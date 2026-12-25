@@ -1,8 +1,8 @@
-# M1.5 · WSL 管理多台独立服务器
+# WSL 管理多台独立服务器
 
-![两个 OpenSSH 服务的实验树](ssh-live.png)
+![两个 OpenSSH 服务的实验树](agent-first.png)
 
-WSL 上的 DSH Web 通过系统 OpenSSH 按需读取摘要。每台服务器有各自的 Git 仓库和 SQLite 账本。无需共享目录、对外 HTTP 服务或常驻远端 Agent。当前面板只读，创建和跨机派生由命令行完成。未设置 LAZYEXPER_FLEET 和 LAZYEXPER_WORKSPACES 时继续使用本地模拟模式。
+WSL 上的 DSH Web 通过系统 OpenSSH 按需读取摘要。每台服务器有各自的 Git 仓库和 SQLite 账本。无需共享目录、对外 HTTP 服务或常驻远端 Agent。当前面板只读，创建和跨机派生由命令行完成。未设置 LAZYEXPER_FLEET 和 LAZYEXPER_WORKSPACES 时查看当前本地 Git 工作区或初始化指引。
 
 ## 准备环境
 
@@ -13,10 +13,10 @@ WSL 上的 DSH Web 通过系统 OpenSSH 按需读取摘要。每台服务器有�
 python3 /home/research/tools/lazyexper.py init
 ```
 
-在 gpu-a 有干净提交和现成的平面 JSON 配置时登记基线。记下返回的实际 ID，下面示例假定为 E1。
+在 gpu-a 已有提交时登记基线。记下返回的实际 ID，下面示例假定为 E1。
 
 ```sh
-python3 /home/research/tools/lazyexper.py create --name Baseline --config train.json --request-id base-01
+python3 /home/research/tools/lazyexper.py create --name Baseline --config-path configs/train.yaml --request-id base-01
 ```
 
 3. 在 WSL 将 [配置样例](../examples/fleet.json) 另存到 ~/.config/lazyexper/fleet.json，修改别名、远端仓库和脚本的绝对路径。每份配置聚合一个逻辑项目，每个 SSH 别名映射一个远端仓库。可选 ssh_config 指向本地 OpenSSH 配置文件的绝对路径。仅使用本人信任的配置。不要在文件里保存密码或私钥。
@@ -30,18 +30,18 @@ export LAZYEXPER_FLEET="$HOME/.config/lazyexper/fleet.json"
 F=adapters/dsh/fleet.py
 python3 "$F" tree
 python3 "$F" show gpu-a/E1
-python3 "$F" fork gpu-a/E1 --to gpu-b --set lr=0.0005 --request-id trial-01
+python3 "$F" fork gpu-a/E1 --to gpu-b --name "低学习率" --change "学习率减半" --request-id trial-01
 ```
 
-最后一条只预览。跨机派生的预览和执行都会经 WSL 内存向目标机发送完整基线配置、来源 UUID、项目 ID 和提交号。请提前确认配置不含密钥、目标机器有权访问这些内容，且其中的数据路径在目标机可用。不会自动同步代码、数据集、权重或工作区。show 会将单个实验的完整内容输出到终端，不写摘要缓存。
+最后一条只预览。跨机派生的预览和执行都会经 WSL 内存向目标机发送基线配置（只登记路径时配置对象为空，旧版 --config 会传递全部配置）、来源 UUID、项目 ID 和提交号。请提前确认配置不含密钥、目标机器有权访问这些内容，且其中的数据路径在目标机可用。不会自动同步代码、数据集、权重或工作区。show 会将单个实验的完整内容输出到终端，不写摘要缓存。
 
 ```sh
-python3 "$F" fork gpu-a/E1 --to gpu-b --set lr=0.0005 --request-id trial-01 --apply
+python3 "$F" fork gpu-a/E1 --to gpu-b --name "低学习率" --change "学习率减半" --request-id trial-01 --apply
 ```
 
 执行后在 gpu-b 登记逻辑子实验。重复提交同一请求返回原结果。可重复传入同一个键的 --set 来批量派生。目标机缺少来源提交时操作失败，需先用自己的 Git 流程同步提交。不会启动训练或创建工作区。若 SSH 超时导致写入结果不明，重连后用同一个请求 ID 重试。
 
-安装本地插件后，在设置了上述环境变量的终端执行 `dsh web --no-open`。已运行的 DSH 需要重启。插件只用固定命令读取 tree。点击 Experiments 的刷新可见新记录。仅向受信任用户开放这个 DSH 实例。远端模式仍使用模拟运行指标。超过 150 个节点时只绘制所选节点最近 40 层主路径，按别名、名称或 ID 搜索，候选框最多列出 200 项。
+安装本地插件后，在设置了上述环境变量的终端执行 `dsh web --no-open`。已运行的 DSH 需要重启。插件读取摘要，按选中节点查询 detail。面板可见时约每 30 秒刷新，也可手动刷新。仅向受信任用户开放这个 DSH 实例。状态和结论由 Agent 按实更新。超过 150 个节点时只绘制所选节点最近 40 层主路径，按别名、名称或 ID 搜索，候选框最多列出 200 项。
 
 ## 跟随 dsh-remote 工作区（从 alpha.2 开始）
 
@@ -58,7 +58,7 @@ dsh web --no-open
 ```
 
 1. 在 DSH 打开某个远程工作区的会话，再点击 Experiments。面板顶部显示项目名和 dsh-remote 主机别名。若项目配置含多台服务器，仍会读取同项目的全部主机，优先选中当前主机的实验。
-2. 客户端只传递主会话所属的工作区 ID。服务端通过 DSH Workspace Registry 取回本地镜像目录，在 dshRemote API v1 的 listRemoteProjects() 中匹配。SSH 别名和远端目录必须同时、完全匹配一份本地配置，不按同名目录或最后登录的机器猜测。工作区 ID 切换时会清空上个面板并取消旧请求的显示。
+2. 客户端传递主会话所属的工作区 ID，查看详情时另传实验 ID。服务端通过 DSH Workspace Registry 取回本地镜像目录，在 dshRemote API v1 的 listRemoteProjects() 中匹配。SSH 别名和远端目录必须同时、完全匹配一份本地配置，不按同名目录或最后登录的机器猜测。工作区 ID 切换时会清空上个面板并取消旧请求的显示。
 3. 如果打开的是普通本地目录、只打开项目子目录、重复绑定、未安装兼容插件或没有选中会话，面板会提示无法匹配。此时不会显示其他项目或改用默认主机。修改配置或重新绑定同一工作区后点击刷新。
 4. 若要恢复独立模式，执行 `unset LAZYEXPER_WORKSPACES`，再设置 LAZYEXPER_FLEET 并重启 DSH。控制器的 tree、show 和 fork 命令始终通过 --config 或 LAZYEXPER_FLEET 指定项目，不跟随浏览器会话。
 
@@ -68,7 +68,7 @@ dsh web --no-open
 
 - 同名 E1 以 gpu-a/E1 和 gpu-b/E1 区分。跨机来源由远端账本项目 UUID 和短 ID 生成的稳定 UUID 匹配。来源离线且无缓存时，子节点会显示来源不可用，不会误连到同名节点。
 - 在线查询始终优先。连接异常或超时可回退到最近一次成功的快照，面板显示时间。远端脚本报错时显示读取失败。缓存从不用于派生。SSH 别名改指其他机器前先清缓存。
-- ~/.cache/lazyexper/summaries/ 只保留压缩摘要，包括名称、谱系、提交号、lr、augment 和末次模拟状态与准确率。缓存不含日志、报告、完整配置、代码、对话或模型。摘要仍可能有敏感名称，不宜共享。
+- ~/.cache/lazyexper/summaries/ 只保留压缩摘要，包括名称、谱系、提交号、标签、首条改动摘要、状态和结论分类。缓存不含日志、报告、完整配置、代码、对话或模型。摘要仍可能有敏感名称，不宜共享。
 - 默认 7 天过期，在缓存操作时清理。cache_bytes 限制该目录托管的压缩文件总字节数，最高 100000000，超额先淘汰最近最少访问的文件。设为 0 禁用。所有配置共用此目录，较小的预算也会淘汰其他项目的缓存。文件系统块、npm、浏览器与 DSH 自身存储另计。
 - 以下命令只统计或清理 WSL 摘要，不会删除远端记录。
 
