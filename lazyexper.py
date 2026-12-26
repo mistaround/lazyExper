@@ -189,10 +189,39 @@ def simulate(node, folder, fail):
     return run
 
 
+def summary_row(node, uid):
+    changes = node.get("changes", [])
+    return dict(id=node["id"], uuid=uid, parent_id=node["parent_id"],
+                origin=node.get("origin"), name=node["name"][:128], commit=node["commit"],
+                weights=node.get("weights"), config={}, status=node.get("status", "planned"),
+                verdict=node.get("verdict"), archived=node.get("archived", False),
+                tags=[tag[:64] for tag in node.get("tags", [])[:10]],
+                change=changes[0][:120] if changes else "",
+                revision=node["events"][-1]["time"] if node["events"] else "")
+
+
+def detail_row(node, project):
+    uid = uuid5(UUID(project), node["id"]).hex
+    return {k: v for k, v in node.items() if k not in ("config", "runs")} | {
+        "uuid": uid, "project_id": project}
+
+
+def index_writes(db):
+    if db.execute("SELECT 1 FROM sqlite_master WHERE name='lx_version'").fetchone():
+        return
+    db.execute("CREATE TABLE lx_version(seq INTEGER PRIMARY KEY AUTOINCREMENT, id TEXT UNIQUE)")
+    db.execute("INSERT INTO lx_version SELECT rowid,id FROM experiments ORDER BY rowid")
+    for op in ("INSERT", "UPDATE"):
+        db.execute(f"""CREATE TRIGGER lx_{op} AFTER {op} ON experiments BEGIN
+                       DELETE FROM lx_version WHERE id=new.id;
+                       INSERT INTO lx_version(id) VALUES(new.id);
+                       END""")
+
+
 def execute(args, db, folder):
     command = args.command
-    readonly = command in ("detail", "search", "context", "summary", "tree", "source",
-                           "show", "diff", "compare", "import-history")
+    readonly = command in ("sync", "detail", "search", "context", "summary", "tree", "source",
+                           "show", "diff", "compare") or (command == "import-history" and args.dry_run)
     db.execute("BEGIN" if readonly else "BEGIN IMMEDIATE")
     if command == "init":
         db.execute("CREATE TABLE IF NOT EXISTS project(id TEXT)")
@@ -201,6 +230,8 @@ def execute(args, db, folder):
         if not db.execute("SELECT id FROM project").fetchone():
             db.execute("INSERT INTO project VALUES (?)", (uuid4().hex,))
     project = db.execute("SELECT id FROM project").fetchone()[0]
+    if not readonly and not getattr(args, "dry_run", False):
+        index_writes(db)
     if command == "init":
         return {"project_id": project}
     def records():
@@ -348,23 +379,32 @@ def execute(args, db, folder):
                     training_command=node.get("training_command"), output_dir=node.get("output_dir"),
                     checkpoint=node.get("checkpoint"))
     if command == "detail":
-        node = lookup(args.id)
-        return {k: v for k, v in node.items() if k not in ("config", "runs")} | {
-            "uuid": identity(args.id), "project_id": project}
+        return detail_row(lookup(args.id), project)
+    if command == "sync":
+        # Old ledgers remain readable. The first normal write seeds the index
+        # with the same rowids, then tracks updates even from older writers.
+        indexed = db.execute("SELECT 1 FROM sqlite_master WHERE name='lx_version'").fetchone()
+        if indexed:
+            query = ("SELECT seq, body FROM lx_version JOIN experiments USING(id) "
+                     "WHERE seq>? ORDER BY seq LIMIT 1001")
+            latest = db.execute("SELECT coalesce(max(seq),0) FROM lx_version").fetchone()[0]
+        else:
+            query = "SELECT rowid,body FROM experiments WHERE rowid>? ORDER BY rowid LIMIT 1001"
+            latest = db.execute("SELECT coalesce(max(rowid),0) FROM experiments").fetchone()[0]
+        if not 0 <= args.after <= latest:
+            raise ValueError("Invalid cursor or restored source")
+        rows, cursor = [], args.after
+        for seq, body in db.execute(query, (cursor,)):
+            if len(rows) == 1000:
+                break
+            rows.append(detail_row(normalize_record(json.loads(body)), project))
+            cursor = seq
+        return dict(project_id=project, cursor=cursor, more=cursor < latest, nodes=rows)
     if command == "summary":
         # Only export bounded metadata. Keep reports, file paths and logs remote.
         rows = []
         for key, node in records():
-            changes = node.get("changes", [])
-            summary = dict(status=node.get("status","planned"), verdict=node.get("verdict"),
-                           archived=node.get("archived",False), tags=[tag[:64] for tag in node.get("tags", [])[:10]],
-                           change=changes[0][:120] if changes else "",
-                           revision=node["events"][-1]["time"] if node["events"] else "")
-
-            rows.append(dict(id=key, uuid=identity(key), parent_id=node["parent_id"],
-                             origin=node.get("origin"), name=node["name"][:128],
-                             commit=node["commit"], weights=node.get("weights"),
-                             config={}, **summary))
+            rows.append(summary_row(node, identity(key)))
         return dict(project_id=project, nodes=rows)
     if command == "source":
         node = lookup(args.id)
@@ -530,11 +570,14 @@ def main():
     parser = Parser()
     commands = parser.add_subparsers(dest="command", required=True)
     for name in (
-        "init create fork update archive context search detail tree summary source show "
+        "init sync create fork update archive context search detail tree summary source show "
         "diff compare run log attach conclude report import-history register"
     ).split():
         cmd = commands.add_parser(name)
         cmd.add_argument("--json", action="store_true", help="JSON is the default")
+        if name == "sync":
+            cmd.add_argument("--after", type=int, default=0)
+            continue
         if name == "register":
             position = cmd.add_mutually_exclusive_group(required=True)
             position.add_argument("--parent")
@@ -592,7 +635,7 @@ def main():
         if args.command == "init":
             folder.mkdir(exist_ok=True)
         elif not path.exists():
-            if args.command == "summary":
+            if args.command in ("sync", "summary"):
                 print(encode(dict(schema_version=1, ok=True, error=None,
                                   data=dict(initialized=False, project_id=None, nodes=[]))))
                 return 0

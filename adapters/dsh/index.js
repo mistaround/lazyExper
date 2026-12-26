@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { execFile } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
@@ -79,7 +80,7 @@ export function registerSkill(skills) {
     provider: 'lazyexper',
     source: 'bundled',
     description:
-      '起实验、提交训练、消融、续训、检查进度或分析结果时主动使用。启动前登记，提交后记录任务 ID、监控网址、阶段进展、产物和结论。',
+      '回溯研究记忆、起实验、提交训练、消融、续训、检查进度或分析结果时主动使用。启动前登记，提交后记录任务 ID、监控网址、阶段进展、产物和结论。',
     invocation: { modelInvocable: true, userInvocable: true },
     resourceBase: {
       kind: 'directory',
@@ -147,6 +148,39 @@ export async function workspaceSnapshot(ctx, id, files, load = snapshot) {
   return JSON.stringify(response)
 }
 
+// Opt-in WSL service. Browser input never chooses the URL or a filesystem path.
+async function localServer(base, params) {
+  const url = new URL('/lazyexper/tree.json', base)
+  if (
+    url.protocol !== 'http:' ||
+    !['127.0.0.1', 'localhost'].includes(url.hostname) ||
+    url.username ||
+    url.password
+  )
+    throw Error('Expected loopback server')
+  url.search = new URLSearchParams(params)
+  const response = await fetch(url, {
+    redirect: 'error',
+    signal: AbortSignal.timeout(5000),
+  })
+  if (!response.ok) throw Error('Server unavailable')
+  return response.text()
+}
+
+async function serverSnapshot(base, fleet, experiment, file) {
+  if (file) {
+    const digest = createHash('sha256')
+      .update(await readFile(file))
+      .digest('hex')
+    const { projects } = JSON.parse(await localServer(base, { projects: '1' }))
+    const matches = projects.filter((p) => p.binding === digest)
+    if (matches.length !== 1)
+      return empty('本地服务没有匹配的工程配置，请检查配置并重启服务。')
+    fleet = matches[0].fleet
+  }
+  return localServer(base, experiment ? { fleet, experiment } : { fleet })
+}
+
 export const inject = ['webServer', 'skills']
 
 export function apply(ctx) {
@@ -161,11 +195,16 @@ export function apply(ctx) {
           const params = new URL(request.url).searchParams
           const workspace = params.get('workspace')
           const experiment = params.get('experiment')
-          const config = process.env.LAZYEXPER_FLEET
+          const server = process.env.LAZYEXPER_SERVER
+          const config = server ? undefined : process.env.LAZYEXPER_FLEET
           const fleets = config?.split(delimiter) ?? []
           if (params.has('projects')) {
             let projects = null
-            if (!files && config) {
+            if (server && !files) {
+              projects = JSON.parse(
+                await localServer(server, { projects: '1' }),
+              ).projects
+            } else if (!files && config) {
               projects = await Promise.all(
                 fleets.map(async (file, i) => {
                   if (!isAbsolute(file))
@@ -177,7 +216,7 @@ export function apply(ctx) {
                   }
                 }),
               )
-            } else if (!files && process.env.LAZYEXPER_LOCAL) {
+            } else if (!server && !files && process.env.LAZYEXPER_LOCAL) {
               projects = [{ title: basename(process.env.LAZYEXPER_LOCAL) }]
             }
             return Response.json(
@@ -192,7 +231,7 @@ export function apply(ctx) {
           )
             return new Response(null, { status: 400 })
           const pattern =
-            files || config
+            files || config || server
               ? /^[a-zA-Z0-9][a-zA-Z0-9_.-]*\/E[1-9]\d*$/
               : /^E[1-9]\d*$/
           if (experiment !== null && !pattern.test(experiment))
@@ -202,11 +241,16 @@ export function apply(ctx) {
                 ctx,
                 workspace,
                 files.split(delimiter),
-                (file) => snapshot(file, experiment),
+                (file) =>
+                  server
+                    ? serverSnapshot(server, fleet, experiment, file)
+                    : snapshot(file, experiment),
               )
-            : config
-              ? await snapshot(fleets[fleet], experiment)
-              : await localSnapshot(ctx, workspace, experiment)
+            : server
+              ? await serverSnapshot(server, fleet, experiment)
+              : config
+                ? await snapshot(fleets[fleet], experiment)
+                : await localSnapshot(ctx, workspace, experiment)
           return new Response(body, {
             headers: {
               'Content-Type': 'application/json',

@@ -1,5 +1,7 @@
 # WSL 管理多台独立服务器
 
+> v0.3 用户可按[独立服务指南](SERVER.md)启用本地同步和离线报告。下文的按需查询及缓存上限适用于未设置 LAZYEXPER_SERVER 的直连模式。
+
 ![两个 OpenSSH 服务的实验树](agent-first.png)
 
 WSL 上的 DSH Web 通过系统 OpenSSH 按需读取摘要。每台服务器有各自的 Git 仓库和 SQLite 账本。无需共享目录、对外 HTTP 服务或常驻远端 Agent。当前面板只读，创建和跨机派生由命令行完成。未设置 LAZYEXPER_FLEET 和 LAZYEXPER_WORKSPACES 时查看当前本地 Git 工作区或初始化指引。

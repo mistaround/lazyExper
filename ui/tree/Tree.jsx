@@ -241,7 +241,7 @@ export function Tree({
               tree.hosts[current.host]?.state,
             ].join('/')}
             node={current}
-            online={['online', 'uncached'].includes(
+            online={['online', 'uncached', 'saved'].includes(
               tree.hosts[current.host ?? 'local']?.state,
             )}
             {...{ path, workspace, fleet, sources, weights }}

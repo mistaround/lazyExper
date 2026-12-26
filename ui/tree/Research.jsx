@@ -1,5 +1,11 @@
 import React, { useEffect, useState } from 'react'
 
+const memoryKinds = {
+  observation: '观察记录',
+  evaluation: '主观评价',
+  hypothesis: '待验证假设',
+  next_step: '下一步',
+}
 const states = {
   planned: '待运行',
   queued: '排队中',
@@ -130,15 +136,17 @@ export function Research({
       ) : (
         <>
           <nav>
-            {['概览', '时间线', '报告'].map((t) => (
-              <button
-                key={t}
-                aria-pressed={t === tab}
-                onClick={() => choose(t)}
-              >
-                {t}
-              </button>
-            ))}
+            {['概览', '时间线', ...(item.memories ? ['记忆'] : []), '报告'].map(
+              (t) => (
+                <button
+                  key={t}
+                  aria-pressed={t === tab}
+                  onClick={() => choose(t)}
+                >
+                  {t}
+                </button>
+              ),
+            )}
           </nav>
           {tab === '概览' && (
             <>
@@ -194,6 +202,23 @@ export function Research({
               )}
               {item.artifacts?.map((s, i) => (
                 <p key={i}>产物 · {s}</p>
+              ))}
+            </>
+          )}
+          {tab === '记忆' && (
+            <>
+              <h3>本地研究笔记 · {item.memories.length}</h3>
+              {!item.memories.length && (
+                <p>尚无笔记。可让 Agent 使用 remember 记录观察或假设。</p>
+              )}
+              {item.memories.map((m) => (
+                <div className="lx-run" key={m.id}>
+                  <b>{memoryKinds[m.kind]}</b>
+                  <p>{m.text}</p>
+                  <small>
+                    {m.author} · {new Date(m.created * 1000).toLocaleString()}
+                  </small>
+                </div>
               ))}
             </>
           )}

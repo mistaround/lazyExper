@@ -1,0 +1,13 @@
+*
+!package*.json
+!requirements-server.txt
+!build.mjs
+!lazyexper.py
+!server/
+!ui/
+!adapters/
+!examples/tree.json
+**/__pycache__
+adapters/dsh/client.js
+adapters/dsh/lazyexper.py
+adapters/dsh/tree.json

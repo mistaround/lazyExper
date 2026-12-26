@@ -1,0 +1,131 @@
+.studio {
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: 232px minmax(0, 1fr);
+  font:
+    14px/1.5 system-ui,
+    sans-serif;
+  color: #23374c;
+  background: #f6f8fb;
+}
+.studio > main {
+  min-height: 0;
+  overflow: hidden;
+}
+.studio > nav {
+  padding: 22px 16px 16px;
+  background: #fff;
+  border-right: 1px solid #dae3eb;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: auto;
+}
+.studio h1 {
+  font-size: 20px;
+  letter-spacing: -0.7px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 6px 12px;
+}
+.studio h1 span {
+  font: 700 22px Georgia;
+  text-align: center;
+  width: 30px;
+  line-height: 30px;
+  border-radius: 9px;
+  color: #fff;
+  background: #08786e;
+}
+.studio > nav h2 {
+  font-size: 12px;
+  color: #687c90;
+  margin: 20px 8px 9px;
+}
+.studio > nav button {
+  width: 100%;
+  display: block;
+  text-align: left;
+  border: 0;
+  background: white;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 9px 12px;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+.studio > nav button:hover {
+  background: #f0f4f8;
+}
+.studio > nav button[aria-pressed='true'] {
+  color: #08766d;
+  background: #e6f6f1;
+  font-weight: 600;
+}
+.studio > nav input {
+  font: inherit;
+  padding: 9px;
+  border: 1px solid #dae3eb;
+  border-radius: 8px;
+  width: 100%;
+  font-size: 13px;
+}
+.studio .hits,
+.studio .projects {
+  overflow: auto;
+  min-height: 48px;
+}
+.studio .hits {
+  margin-top: 10px;
+  color: #526b81;
+  font-size: 13px;
+  flex: 1;
+}
+.studio .hits small {
+  display: block;
+  color: #08766d;
+}
+.studio footer {
+  font-size: 12px;
+  line-height: 1.9;
+  color: #687c90;
+  padding: 15px 8px 2px;
+  border-top: 1px solid #e1e8ee;
+}
+.studio footer b {
+  color: #984c28;
+}
+.studio footer b[data-live='true'] {
+  color: #08766d;
+}
+@media (max-width: 760px) {
+  .studio {
+    display: flex;
+    flex-direction: column;
+    height: auto;
+  }
+  .studio > nav {
+    padding: 10px;
+    max-height: 32vh;
+    display: block;
+  }
+  .studio .projects {
+    display: flex;
+    min-height: 0;
+  }
+  .studio > nav h2,
+  .studio footer {
+    display: none;
+  }
+  .studio main {
+    height: 100dvh;
+  }
+  .studio .hits {
+    min-height: 0;
+  }
+  .studio > nav input {
+    margin-top: 6px;
+  }
+}

@@ -1,0 +1,27 @@
+services:
+  lazyexper:
+    build:
+      context: .
+      args:
+        APP_UID: ${LAZYEXPER_UID:-1000}
+        APP_GID: ${LAZYEXPER_GID:-1000}
+    environment:
+      - LAZYEXPER_MODEL_URL
+      - LAZYEXPER_MODEL
+      - LAZYEXPER_API_KEY
+      - LAZYEXPER_INPUT_PER_MILLION
+      - LAZYEXPER_OUTPUT_PER_MILLION
+    ports:
+      - "127.0.0.1:7380:7380"
+    volumes:
+      - lazyexper-data:/data
+      - ${LAZYEXPER_CONFIG_DIR:-./config}:/config:ro
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+volumes:
+  lazyexper-data:

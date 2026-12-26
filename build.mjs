@@ -71,6 +71,14 @@ if (process.argv.includes('--pack')) {
   }
 } else {
   await buildPlugin('adapters/dsh')
+  await mkdir('dist/server', { recursive: true })
+  await copyFile('ui/server/index.html', 'dist/server/index.html')
+  await build({
+    ...common,
+    entryPoints: ['ui/server/main.jsx'],
+    outfile: 'dist/server/app.js',
+    minify: true,
+  })
   // Isolated harness for testing the same component without DSH.
   await mkdir('dist/lazyexper', { recursive: true })
   await copyFile('examples/tree.json', 'dist/lazyexper/tree.json')

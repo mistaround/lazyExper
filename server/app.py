@@ -1,0 +1,186 @@
+import asyncio
+import json
+import logging
+import sqlite3
+import threading
+from contextlib import asynccontextmanager
+
+from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi.responses import FileResponse, Response, StreamingResponse
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .memory_api import install
+from .sync import ROOT, poll, source_ids
+
+
+def packed(data):
+    return json.dumps(
+        {"ok": True, "schema_version": 1, "data": data, "error": None},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode()
+
+
+class Service:
+    def __init__(self, store, projects):
+        self.store = store
+        self.projects = projects
+        self.sources = [source_ids(p) for p in projects]
+        self.states = {}
+        self.cache = {}
+        self.versions = [0 for _ in projects]
+        self.locks = [threading.Lock() for _ in projects]
+        self.listeners = set()
+        self.dirty = [asyncio.Event() for _ in projects]
+
+    def invalidate(self, index):
+        self.dirty[index].set()
+
+    def rebuild(self, index, initial=False):
+        with self.locks[index]:
+            if initial and index in self.cache:
+                return self.cache[index]
+            data = self.store.tree(
+                self.projects[index]["project"], self.sources[index], self.states.copy()
+            )
+            self.cache[index] = packed(data)
+            return self.cache[index]
+
+    def tree(self, index):
+        # Readers continue using the last complete payload while it is rebuilt.
+        return self.cache.get(index) or self.rebuild(index, initial=True)
+
+    async def refresh(self, index):
+        dirty = self.dirty[index]
+        dirty.set()
+        while True:
+            await dirty.wait()
+            dirty.clear()
+            try:
+                await asyncio.to_thread(self.rebuild, index)
+            except (sqlite3.Error, ValueError, KeyError, TypeError, OSError) as exc:
+                logging.getLogger(__name__).error(
+                    "Snapshot %s: %s", index, type(exc).__name__
+                )
+                await asyncio.sleep(5)
+                dirty.set()
+                continue
+            self.versions[index] += 1
+            for event in self.listeners:
+                event.set()
+
+
+def create_app(store, projects, interval=30):
+    service = Service(store, projects)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        limit = asyncio.Semaphore(4)
+        workers = [
+            asyncio.create_task(poll(service, i, host, interval, limit))
+            for i, sources in enumerate(service.sources)
+            for host in sources
+        ]
+        workers.append(asyncio.create_task(memory_worker()))
+        workers.extend(
+            asyncio.create_task(service.refresh(i)) for i in range(len(projects))
+        )
+        try:
+            yield
+        finally:
+            for task in workers:
+                task.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+
+    app = FastAPI(title="lazyExper", version="0.3.1-alpha.1", lifespan=lifespan)
+    app.state.service = service
+    memory_worker = install(app, service)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+
+    @app.middleware("http")
+    async def private(request: Request, call_next):
+        if request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
+            return Response(status_code=403)
+        if request.method == "POST" and (
+            request.headers.get("x-lazyexper") != "1"
+            or request.headers.get("content-type", "").split(";")[0]
+            != "application/json"
+        ):
+            return Response(status_code=403)
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
+
+    @app.get("/")
+    def home():
+        return FileResponse(ROOT / "dist/server/index.html")
+
+    @app.get("/app.js")
+    def bundle():
+        return FileResponse(
+            ROOT / "dist/server/app.js", media_type="application/javascript"
+        )
+
+    @app.get("/api/storage")
+    def stats():
+        return store.stats()
+
+    @app.get("/api/events")
+    async def events():
+        async def stream():
+            event = asyncio.Event()
+            service.listeners.add(event)
+            try:
+                while True:
+                    event.clear()
+                    yield "data: " + json.dumps(service.versions) + "\n\n"
+                    try:
+                        await asyncio.wait_for(event.wait(), 15)
+                    except asyncio.TimeoutError:
+                        pass
+            finally:
+                service.listeners.discard(event)
+
+        return StreamingResponse(stream(), media_type="text/event-stream")
+
+    index_arg = Query(0, ge=0, lt=len(projects))
+
+    @app.get("/api/search")
+    def search(q: str = Query(min_length=1, max_length=200), fleet: int = index_arg):
+        return store.search(service.sources[fleet], q)
+
+    @app.get("/api/context")
+    def context(experiment: str, fleet: int = index_arg):
+        try:
+            result = store.context(service.sources[fleet], experiment)
+        except ValueError as exc:
+            raise HTTPException(409, "Invalid lineage") from exc
+        if result is None:
+            raise HTTPException(404, "Unknown experiment")
+        return result
+
+    @app.get("/lazyexper/tree.json")
+    def read(request: Request, fleet: int = index_arg, experiment: str | None = None):
+        if "projects" in request.query_params:
+            return {
+                "projects": [
+                    {
+                        "fleet": str(i),
+                        "title": p["project"],
+                        "binding": p.get("binding"),
+                    }
+                    for i, p in enumerate(projects)
+                ]
+            }
+        if experiment is None:
+            return Response(service.tree(fleet), media_type="application/json")
+        host, _, key = experiment.partition("/")
+        source = service.sources[fleet].get(host)
+        detail = store.detail(source, key) if source else None
+        if detail is None:
+            raise HTTPException(404, "Unknown experiment")
+        return Response(packed(detail), media_type="application/json")
+
+    return app

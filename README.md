@@ -4,6 +4,18 @@
 
 ![DSH 读取两台测试主机上的实验记录](docs/project-tabs.png)
 
+## 独立工作台与 WSL 本地同步
+
+[v0.3 服务部署和迁移指南](docs/SERVER.md) · [工作台截图](docs/server.png)
+
+升级远端脚本后，在源码目录运行 `npm ci && npm run build`，使用虚拟环境安装 `requirements-server.txt`，再执行 `python -m server serve --config "$HOME/.config/lazyexper/fleet.json"`。打开 http://127.0.0.1:7380 。DSH 可设置 LAZYEXPER_SERVER 指向此地址。
+
+网页与 DSH 直接读本地 SQLite，远端按变更序号异步更新。首次同步后可离线查看报告、检索笔记和回溯父链。实验状态和报告仍由原工程的 CLI 写入。
+
+[研究记忆指南](docs/MEMORY.md) · [侧栏截图](docs/memory.png)
+
+DSH Agent 可通过 remember 把观察、评价、假设和下一步计划关联到实验，用 recall 检索证据。默认仅使用本机数据库，可选配独立模型提炼笔记和回答问题。用 `npm run pack:server` 构建包含 DSH 插件的离线前端包。
+
 ## 在 DSH 中使用
 
 按[插件安装说明](adapters/dsh/README.md)安装。WSL 通过 SSH 管理算力设备时，按[远端指南](docs/REMOTE.md)在每台机器部署同版本脚本并配置项目。使用 dsh-remote 时设置 LAZYEXPER_WORKSPACES。无需共享盘。
@@ -89,6 +101,6 @@ python3 tests/browser.py
 
 ## 分发 DSH 插件
 
-在根目录执行 `npm ci`、`npm test`、`npm run pack:dsh`。生成的 dist/mistaround-dsh-plugin-lazyexper-0.2.0-alpha.4.tgz 可直接交给其他 DSH Web 用户，按[插件说明](adapters/dsh/README.md)安装。无需先发布到 npm。包中包含 Python CLI 和 Skill，不包含用户数据库或演示快照。
+在根目录执行 `npm ci`、`npm test`、`npm run pack:dsh`。生成的 dist/mistaround-dsh-plugin-lazyexper-0.3.1-alpha.1.tgz 可直接交给其他 DSH Web 用户，按[插件说明](adapters/dsh/README.md)安装。无需先发布到 npm。包中包含 Python CLI 和 Skill，不包含用户数据库或演示快照。
 
 GitHub Packages 的包名为 `@mistaround/dsh-plugin-lazyexper`，预览通道为 next。使用仓库源安装时需要配置 @mistaround 对应的 https://npm.pkg.github.com 并使用具有 read:packages 权限的 GitHub 凭据。也可以直接从 [GitHub Releases](https://github.com/mistaround/lazyExper/releases) 下载 .tgz，用上面的本地包方式安装。源码目录保留 private 标记，打包命令在临时目录生成可发布的清单。

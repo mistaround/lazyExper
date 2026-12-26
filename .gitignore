@@ -5,3 +5,8 @@ node_modules/
 
 __pycache__/
 /adapters/dsh/lazyexper.py
+/.venv/
+/config/
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm

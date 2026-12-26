@@ -122,30 +122,33 @@ def collect(settings, cache):
         except (KeyError, TypeError, ValueError):
             return "error", None
 
-    hosts = settings["hosts"]
-    status, ids, nodes, relations = {}, {}, [], []
     with concurrent.futures.ThreadPoolExecutor(max_workers=4) as pool:
-        for host, (state, data) in zip(hosts, pool.map(fetch, hosts)):
-            status[host] = dict(state=state, fetched=data and data["fetched"])
-            if not data:
-                continue
-            for row in data["nodes"]:
-                uid = row["uuid"]
-                if uid != uuid5(UUID(data["project_id"]), row["id"]).hex or uid in ids:
-                    raise ValueError("Invalid or duplicated experiment UUID")
-                prefix = host + "/"
-                ids[uid] = prefix + row["id"]
-                node = dict(row, id=ids[uid], host=host,
-                            parent_id=prefix + row["parent_id"] if row["parent_id"] else None)
-                nodes.append(node)
-                if row.get("weights"):
-                    relations.append(dict(type="weights", source_id=prefix + row["weights"],
-                                          target_id=node["id"]))
+        return assemble(settings["project"], zip(settings["hosts"], pool.map(fetch, settings["hosts"])))
+
+
+def assemble(project, results):
+    status, ids, nodes, relations = {}, {}, [], []
+    for host, (state, data) in results:
+        status[host] = dict(state=state, fetched=data and data["fetched"])
+        if not data:
+            continue
+        for row in data["nodes"]:
+            uid = row["uuid"]
+            if uid != uuid5(UUID(data["project_id"]), row["id"]).hex or uid in ids:
+                raise ValueError("Invalid or duplicated experiment UUID")
+            prefix = host + "/"
+            ids[uid] = prefix + row["id"]
+            node = dict(row, id=ids[uid], host=host,
+                        parent_id=prefix + row["parent_id"] if row["parent_id"] else None)
+            nodes.append(node)
+            if row.get("weights"):
+                relations.append(dict(type="weights", source_id=prefix + row["weights"],
+                                      target_id=node["id"]))
     for node in nodes:
         if node.get("origin"):
             node["parent_id"] = ids.get(node["origin"]["uuid"])
             node["missing_parent"] = node["parent_id"] is None
-    return dict(project_id=settings["project"], hosts=status, nodes=nodes, relations=relations)
+    return dict(project_id=project, hosts=status, nodes=nodes, relations=relations)
 
 
 def main():

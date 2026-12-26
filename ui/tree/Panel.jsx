@@ -4,6 +4,8 @@ import { Tree } from './Tree.jsx'
 import { parseTree } from './model.mjs'
 
 export function Panel({
+  signal = 0,
+  target,
   workspace = '',
   fleet = '0',
   demo = false,
@@ -16,6 +18,13 @@ export function Panel({
   useEffect(() => {
     if (view) view.selected = selected
   }, [view, selected])
+  useEffect(() => {
+    if (target) {
+      include(true)
+      select(target.id)
+      search('')
+    }
+  }, [target])
   const [weights, toggle] = useState(false)
   const [revision, refresh] = useState(0)
   const [failed, fail] = useState(false)
@@ -98,7 +107,7 @@ export function Panel({
         if (!controller.signal.aborted) busy(false)
       })
     return () => controller.abort()
-  }, [revision, workspace, fleet, auto, demo])
+  }, [revision, workspace, fleet, auto, demo, signal])
   return (
     <section className={demo ? 'lx' : 'lx lx-live'} aria-label="Experiments">
       <style>{css}</style>
@@ -178,6 +187,16 @@ export function Panel({
               {
                 {
                   online: '在线',
+                  syncing: '同步中',
+                  mismatch: '来源已变化',
+                  saved:
+                    {
+                      error: '同步出错',
+                      mismatch: '来源已变化',
+                      offline: '离线',
+                      uninitialized: '未初始化',
+                      syncing: '同步中',
+                    }[h.sync] + ' · 本地副本',
                   uncached: '在线 · 缓存不可写',
                   cached: '离线缓存',
                   uninitialized: '待初始化',
@@ -185,7 +204,7 @@ export function Panel({
                   error: '读取失败',
                 }[h.state]
               }
-              {h.state === 'cached' &&
+              {['cached', 'saved'].includes(h.state) &&
                 ' ' + new Date(h.fetched * 1000).toLocaleString()}
             </span>
           ))}

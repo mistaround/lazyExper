@@ -623,3 +623,42 @@
   margin-top: 16px;
   width: 100%;
 }
+.lx-live aside nav button {
+  padding-inline: 4px;
+}
+.lx-notes article {
+  padding: 14px;
+  margin: 12px 0;
+  border: 1px solid #dce6eb;
+  border-radius: 11px;
+  background: white;
+}
+.lx-notes article div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.lx-notes article b {
+  background: #eaf2fd;
+  color: #365e99;
+  border-radius: 5px;
+  padding: 3px 7px;
+  font-size: 12px;
+}
+.lx-notes [data-kind='hypothesis'] b {
+  background: #fff3da;
+  color: #885b15;
+}
+.lx-notes [data-kind='next_step'] b {
+  background: #e6f5ef;
+  color: #137058;
+}
+.lx-notes [data-kind='evaluation'] b {
+  background: #f1ecff;
+  color: #6c49a5;
+}
+.lx-live .lx-notes article p {
+  margin: 11px 0;
+  line-height: 1.75;
+  font-size: 14px;
+}

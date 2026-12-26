@@ -8,7 +8,7 @@ import { pathToFileURL } from 'node:url'
 import { parseTree } from '../ui/tree/model.mjs'
 
 test('DSH exposes a skill and reads a real local ledger without initializing it', async (t) => {
-  for (const key of ['FLEET', 'WORKSPACES', 'LOCAL'])
+  for (const key of ['FLEET', 'WORKSPACES', 'LOCAL', 'SERVER'])
     delete process.env['LAZYEXPER_' + key]
   const dir = await mkdtemp(join(tmpdir(), 'lazyexper-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
@@ -48,6 +48,8 @@ test('DSH exposes a skill and reads a real local ledger without initializing it'
   const skill = (await provider.list())[0]
   assert.equal(skill.invocation.modelInvocable, true)
   assert.match(skill.description, /提交训练/)
+  assert.match((await provider.get()).content, /remember/)
+  assert.match((await provider.get()).content, /recall/)
   assert.match((await provider.get()).content, /--tracking-url/)
   assert.ok((await provider.get()).content.includes(join(dir, 'lazyexper.py')))
   assert.equal(route.path, '/lazyexper/tree.json')
@@ -100,6 +102,24 @@ test('DSH exposes a skill and reads a real local ledger without initializing it'
   assert.equal((await read('?fleet=2')).status, 400)
   delete process.env.LAZYEXPER_FLEET
   delete process.env.LAZYEXPER_LOCAL
+  const originalFetch = globalThis.fetch
+  t.after(() => {
+    globalThis.fetch = originalFetch
+    delete process.env.LAZYEXPER_SERVER
+  })
+  process.env.LAZYEXPER_SERVER = 'http://127.0.0.1:7380'
+  let requested
+  globalThis.fetch = async (url) => {
+    requested = url
+    return Response.json({ ok: true, data: {} })
+  }
+  assert.equal((await read('?fleet=1&experiment=gpu/E2')).status, 200)
+  assert.equal(
+    requested.href,
+    'http://127.0.0.1:7380/lazyexper/tree.json?fleet=1&experiment=gpu%2FE2',
+  )
+  process.env.LAZYEXPER_SERVER = 'http://other.invalid'
+  assert.equal((await read()).status, 502)
   dispose()
   assert.equal(route, undefined)
 })
