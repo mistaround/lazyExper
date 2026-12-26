@@ -1,6 +1,6 @@
 # 独立服务器与 WSL 客户端
 
-0.6.2 预览版分发独立服务 ZIP、轻量客户端 TGZ 和 DSH 插件 TGZ。ZIP 包也含两个 TGZ。训练机器无需安装。下面示例将 HTTPS 交给同一台服务器上的 Caddy，服务自身仅监听回环地址。需要可访问的域名和有效 TLS 证书。
+0.6.3 预览版分发独立服务 ZIP、轻量客户端 TGZ 和 DSH 插件 TGZ。ZIP 包也含两个 TGZ。训练机器无需安装。下面示例将 HTTPS 交给同一台服务器上的 Caddy，服务自身仅监听回环地址。需要可访问的域名和有效 TLS 证书。
 
 ## 1. 服务器
 
@@ -28,7 +28,7 @@ memory.example.com {
 安装 Node.js 24 和 Python 3.11+，只需标准库。下载对应版本的客户端并安装。在终端隐藏输入提示中粘贴服务器密钥。login 先请求服务验证，通过后再原子保存。服务地址仅允许 HTTPS 根地址，或本机回环 HTTP。
 
 ```sh
-npm install -g ./mistaround-lazyexper-0.6.2-alpha.1.tgz
+npm install -g ./mistaround-lazyexper-0.6.3-alpha.1.tgz
 unset LAZYEXPER_SERVER LAZYEXPER_TOKEN
 lazyexper login https://memory.example.com
 lazyexper status
@@ -38,7 +38,7 @@ lazyexper projects
 若同机还安装过 0.5.0 全局组合包，请先用 npm uninstall -g @mistaround/dsh-plugin-lazyexper 移除旧的全局命令。旧版 DSH 插件需在 DSH 单独移除。安装新插件后重新启动 DSH，插件读取同一用户下的 ~/.config/lazyexper/connection.json。此文件以 0600 权限保存明文凭据。环境变量 LAZYEXPER_SERVER 与 LAZYEXPER_TOKEN 可成对覆盖，显式地址不会复用登录密钥。
 
 ```sh
-dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.6.2-alpha.1.tgz"
+dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.6.3-alpha.1.tgz"
 dsh web --no-open
 ```
 

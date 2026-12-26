@@ -11,6 +11,11 @@ from .connection import KINDS, NoRedirect, connection
 
 def register(sub):
     sub.add_parser("projects")
+    review = sub.add_parser("review")
+    review.add_argument("--project", required=True)
+    review.add_argument("--draft", required=True, type=int)
+    review.add_argument("--experiment", required=True)
+    review.add_argument("decision", choices=["accept", "reject", "reset"])
     for name in ("inbox", "archive", "research", "threads"):
         inbox = sub.add_parser(name)
         inbox.add_argument("--project", required=name == "research")
@@ -71,6 +76,14 @@ def call(args):
     route = args.command
     if route == "stats":
         route = "storage"
+    elif route == "review":
+        route = "threads/review"
+        data = json.dumps(
+            {
+                key: getattr(args, key)
+                for key in ("project", "draft", "experiment", "decision")
+            }
+        ).encode()
     elif route == "projects":
         pass
     elif route == "archive" and args.id is not None:

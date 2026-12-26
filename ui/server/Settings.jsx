@@ -1,3 +1,4 @@
+import { Proposal } from './Proposal.jsx'
 import React, { useEffect, useState } from 'react'
 import css from './settings.css'
 
@@ -154,6 +155,9 @@ function Trial({ config, meta, model, names }) {
         将发送所选消息的过滤后全文，最多 16 条、共 12000
         字。列表仅显示预览，调用可能产生费用。
       </p>
+      {config.semantic && (
+        <p>已启用语义关联，本次也会发送同工程的候选实验摘要。</p>
+      )}
       <small>{model?.url || '请先选择模型'}</small>
       <button
         className="primary"
@@ -189,6 +193,7 @@ function Trial({ config, meta, model, names }) {
                   .filter(Boolean)
                   .join(' · ')}
               </p>
+              <Proposal draft={d} />
               {d.evidence.map((q, j) => (
                 <blockquote key={j}>
                   #{q.id}　{q.quote}
@@ -369,6 +374,19 @@ export function Settings({ projects, editing }) {
               {model?.url ||
                 '管理员可在服务端使用 LAZYEXPER_RESEARCH_MODELS 登记模型。'}
             </small>
+            <hr />
+            <label>
+              <input
+                type="checkbox"
+                checked={config.semantic}
+                onChange={(e) => patch({ semantic: e.target.checked })}
+              />{' '}
+              语义关联候选
+            </label>
+            <p>
+              提炼和试跑时，向当前模型附加同工程最多 6
+              条实验摘要，包括编号、名称、首项变更、标签与更新时间。无编号的候选需核实后才能关联。
+            </p>
             <hr />
             <h3>自动提炼范围</h3>
             <p>

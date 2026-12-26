@@ -15,7 +15,8 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from .memory import Model, ModelError, redact
-from .threads import index_draft
+from .semantic import RULES, Match, grounded, retrieve, timestamp
+from .threads import index_draft, references
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS research_queue(
@@ -55,6 +56,7 @@ class Draft(Strict):
     job_id: str | None = Field(None, max_length=80)
     derived_from: str | None = Field(None, max_length=128)
     motivated_by: str | None = Field(None, max_length=128)
+    match: Match | None = None
     evidence: list[Quote] = Field(min_length=1, max_length=6)
 
 
@@ -67,6 +69,7 @@ class Research:
         self.store = store
         self.model = None
         self.projects = set()
+        self.semantic = False
         self.overrides = {}
         self.profile = ""
         with store.open() as db:
@@ -133,7 +136,7 @@ class Research:
             if not row:
                 return
             scope = (self.target, *row)
-            sql = """SELECT q.event,q.offset,a.seq,a.role,a.body,q.failures,q.due
+            sql = """SELECT q.event,q.offset,a.seq,a.role,a.time,a.body,q.failures,q.due
             FROM research_queue q JOIN archive_events a ON a.id=q.event
             WHERE q.target=? AND q.project=? AND q.session=? AND """
             context = []
@@ -167,6 +170,7 @@ class Research:
         return {
             "id": row["event"],
             "seq": row["seq"],
+            "time": timestamp(row["time"]),
             "role": row["role"],
             "text": text[start:stop],
         }
@@ -180,14 +184,28 @@ class Research:
         instruction += FORMAT
         sources = {m["id"]: m["text"] for m in context + messages}
         fresh = {m["id"] for m in messages}
-        output = Output.model_validate(
-            self.model.ask(instruction, {"context": context, "messages": messages})
-        )
+        payload = {"context": context, "messages": messages}
+        candidates = retrieve(self.store, project, messages) if self.semantic else []
+        if candidates:
+            payload["candidates"] = candidates
+            instruction += RULES
+        if not self.semantic:
+            for field in ("context", "messages"):
+                payload[field] = [
+                    {k: v for k, v in m.items() if k != "time"} for m in payload[field]
+                ]
+        output = Output.model_validate(self.model.ask(instruction, payload))
         for draft in output.drafts:
             if not any(q.id in fresh for q in draft.evidence) or any(
                 q.quote not in sources.get(q.id, "") for q in draft.evidence
             ):
                 raise ValueError("Invalid evidence")
+            if draft.match and (
+                draft.kind == "plan"
+                or references(draft.model_dump())[2] != "missing"
+                or not grounded(draft.match, candidates, draft.evidence)
+            ):
+                draft.match = None
             if draft.derived_from and draft.derived_from == draft.experiment:
                 raise ValueError("Self-reference")
         with self.store.open() as db:
@@ -297,7 +315,7 @@ def install_research(app, settings):
                 where += " AND id<?"
                 params.append(before)
             rows = db.execute(
-                "SELECT * FROM research_drafts WHERE "
+                "SELECT d.*, (SELECT decision FROM research_reviews WHERE draft=d.id ORDER BY id DESC LIMIT 1) AS review FROM research_drafts d WHERE "
                 + where
                 + " ORDER BY id DESC LIMIT 51",
                 params,

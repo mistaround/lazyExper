@@ -45,6 +45,7 @@ def main(argv=None, prog="python -m server"):
         "archive",
         "research",
         "threads",
+        "review",
         "projects",
         "create",
         "update",

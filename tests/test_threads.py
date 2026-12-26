@@ -50,7 +50,7 @@ class ThreadsTest(unittest.TestCase):
             data["job_id"] = job
         return self.client.post("/api/record", json=data).json()["id"]
 
-    def add(self, session, t, kind, text, exp=None, project="PDM"):
+    def add(self, session, t, kind, text, exp=None, project="PDM", match=None):
         event = {"session": session, "seq": 1, "time": t, "role": "user", "text": text}
         resp = self.client.post(
             "/api/archive", json={"project": project, "events": [event]}
@@ -63,13 +63,17 @@ class ThreadsTest(unittest.TestCase):
                 (session, project),
             ).fetchone()[0]
         draft = {
+            "match": match,
             "kind": kind,
             "summary": text,
             "experiment": exp,
             "evidence": [{"id": key, "quote": text}],
         }
-        with patch.object(self.agent.model, "ask", return_value={"drafts": [draft]}):
+        with patch.object(
+            self.agent.model, "ask", return_value={"drafts": [draft]}
+        ) as ask:
             self.agent.step()
+            return ask.call_args.args[1]
 
     def read(self, thread):
         return self.client.get(
@@ -133,3 +137,70 @@ class ThreadsTest(unittest.TestCase):
                 )[-1],
                 reason,
             )
+
+    def test_semantic_review_lifecycle(self):
+        self.create("Ref baseline")
+        self.create("LPIPS 0.01")
+        self.create("LPIPS private", project="Other")
+        m = {
+            "experiment": "E2",
+            "clue": "加了 LPIPS",
+            "basis": "LPIPS 0.01",
+            "reason": "评价主体是损失实验，Ref 是回退目标",
+        }
+        text = "昨天加了 LPIPS 的效果不好，还是回到 Ref"
+        payload = self.add("off", 100, "evaluation", text, match=m)
+        self.assertNotIn("candidates", payload)
+        self.assertIsNone(self.read("pending")[0]["match"])
+        self.agent.semantic = True
+        payload = self.add("on", 200, "evaluation", text, match=m)
+        self.assertEqual(len(payload["candidates"]), 2)
+        self.assertNotIn("private", str(payload))
+        self.assertNotIn("人工结论", str(payload))
+        proposal = self.read("pending")[0]
+        self.assertEqual(proposal["match"], m)
+        self.assertFalse(self.read("E2"))
+        url = "/api/threads/review"
+        body = {
+            "project": "PDM",
+            "draft": proposal["id"],
+            "experiment": "E2",
+            "decision": "accept",
+        }
+        for bad in [{"project": "Other"}, {"experiment": "E1"}]:
+            self.assertEqual(self.client.post(url, json=body | bad).status_code, 409)
+        self.assertEqual(self.client.post(url, json=body).status_code, 200)
+        self.connect()
+        self.assertEqual(self.read("E2")[0]["review"], "accept")
+        self.assertFalse(self.read("E1"))
+        self.assertEqual(
+            self.client.post(url, json=body | {"decision": "reject"}).status_code, 200
+        )
+        self.assertFalse(self.read("E2"))
+        self.assertEqual(self.read("pending")[0]["review"], "reject")
+        self.client.post(url, json=body | {"decision": "reset"})
+        self.assertEqual(self.read("pending")[0]["review"], "reset")
+
+    def test_no_invented_or_ambiguous_candidate(self):
+        self.agent.semantic = True
+        self.create("LPIPS 0.01")
+        self.create("LPIPS 0.02")
+        m = {
+            "experiment": "E1",
+            "clue": "感知损失",
+            "basis": "LPIPS 0.01",
+            "reason": "同一损失",
+        }
+        for i, bad in enumerate(
+            [
+                {"basis": "LPIPS"},
+                {"experiment": "E3"},
+                {"clue": "幻觉"},
+                {"basis": "未引用"},
+            ]
+        ):
+            self.add(str(i), 100 + i, "evaluation", "感知损失效果差", match=m | bad)
+        self.assertEqual(len(self.read("pending")), 4)
+        self.assertTrue(all(not d["match"] for d in self.read("pending")))
+        self.add("strong", 200, "decision", "E2 的感知损失需要调整", "E2", match=m)
+        self.assertIsNone(self.read("E2")[0]["match"])

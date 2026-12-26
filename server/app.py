@@ -144,7 +144,7 @@ def create_app(
                 task.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
 
-    app = FastAPI(title="lazyExper", version="0.6.2-alpha.1", lifespan=lifespan)
+    app = FastAPI(title="lazyExper", version="0.6.3-alpha.1", lifespan=lifespan)
     app.state.service = service
     memory_worker = install(app, service)
     if service.native:

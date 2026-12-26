@@ -19,7 +19,7 @@ HOME = Path.home()
 DATA = HOME / ".local/share/lazyexper"
 STATE = DATA / "service.json"
 LOG = DATA / "service.log"
-VERSION = "0.6.2-alpha.1"
+VERSION = "0.6.3-alpha.1"
 HELP = """lazyExper · 本地研究记忆
 
   lazyexper login URL | logout             保存或移除远程凭据
@@ -29,6 +29,7 @@ HELP = """lazyExper · 本地研究记忆
   lazyexper status                         检查连接或本机服务
   lazyexper stop                           停止本机服务
   lazyexper capture | inbox                采集队列状态与最近会话片段
+  lazyexper review --project P --draft N --experiment E1 accept|reject|reset
   lazyexper threads --project P [--thread E1] 跨会话实验脉络
   lazyexper research --project P           研究草稿、引文与积压情况
   lazyexper archive [--id N]               查看归档列表或消息全文
@@ -252,6 +253,7 @@ def main(argv):
         "archive",
         "research",
         "threads",
+        "review",
         "remember",
         "recall",
         "job",

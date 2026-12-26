@@ -28,6 +28,7 @@ class Rules(BaseModel):
 
 
 class Preferences(Rules):
+    semantic: bool = False
     target: str = Field("", max_length=64)
     idle: int = Field(300, ge=1, le=86400)
     projects: list[Name] = Field(default_factory=list, max_length=128)
@@ -129,6 +130,7 @@ class Settings:
         if self.limit is not None:
             agent.projects &= self.limit
         agent.target = c.target
+        agent.semantic = c.semantic
         agent.idle = c.idle
         agent.profile = c.profile
         agent.overrides = {n: r.model_dump() for n, r in c.overrides.items()}
@@ -222,7 +224,7 @@ class Settings:
             db.row_factory = sqlite3.Row
             for event in body.ids:
                 row = db.execute(
-                    "SELECT id AS event,seq,role,body FROM archive_events WHERE id=? AND project=? AND session=?",
+                    "SELECT id AS event,seq,role,time,body FROM archive_events WHERE id=? AND project=? AND session=?",
                     (event, body.project, body.session),
                 ).fetchone()
                 if not row:

@@ -1,3 +1,4 @@
+import { Proposal } from './Proposal.jsx'
 import React, { useState, useEffect } from 'react'
 import { kinds } from './Research.jsx'
 import styles from './threads.css'
@@ -148,6 +149,7 @@ export function Threads() {
                   会话 {d.session}
                   {d.matched_job && ' · 任务 ' + d.matched_job}
                 </small>
+                <Proposal draft={d} />
                 {d.reason && <p className="warning">{d.reason}</p>}
                 {(d.derived_from || d.motivated_by) && (
                   <p>

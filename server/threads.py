@@ -2,15 +2,20 @@
 
 import json
 import re
+import time
 from collections import defaultdict
+from typing import Literal
 
-from fastapi import Query
+from fastapi import HTTPException, Query
+from pydantic import BaseModel, Field
 
 EXPERIMENT = re.compile(r"(?<![A-Za-z0-9_-])E[1-9][0-9]*(?![A-Za-z0-9_-])")
 JOB = re.compile(
     r"(?i)(?:任务(?:号|编号|\s*id)?|(?<![a-z0-9_-])(?:submitted batch job|job|task)(?:[ _-]?id)?(?![a-z]))\s*[:：=#]?\s*([a-z0-9](?:[a-z0-9_.-]{0,78}[a-z0-9])?)(?![a-z0-9_-]|\.[a-z0-9])"
 )
 REASONS = {
+    "candidate": "语义候选，等待核实",
+    "rejected": "已否决语义候选",
     "missing": "没有可核对的实验或任务编号",
     "ambiguous": "引文含多个编号",
     "mismatch": "草稿编号与引文不一致",
@@ -56,6 +61,8 @@ def references(draft):
 
 def index_draft(db, key, project, draft):
     exp, job, reason = references(draft)
+    if draft.get("match") and reason == "missing":
+        reason = "candidate"
     ids = [q["id"] for q in draft["evidence"]]
     at = db.execute(
         "SELECT max(time) FROM archive_events WHERE project=? AND id IN ("
@@ -72,6 +79,9 @@ def index_draft(db, key, project, draft):
 def initialize(store):
     with store.open() as db:
         db.executescript("""
+        CREATE TABLE IF NOT EXISTS research_reviews(
+            id INTEGER PRIMARY KEY, draft INTEGER, experiment TEXT, decision TEXT, created INTEGER);
+        CREATE INDEX IF NOT EXISTS reviews_by_draft ON research_reviews(draft,id);
         CREATE TABLE IF NOT EXISTS research_refs(
             draft INTEGER PRIMARY KEY,project TEXT,experiment TEXT,job TEXT,reason TEXT,at INTEGER);
         CREATE INDEX IF NOT EXISTS refs_by_project ON research_refs(project,at,draft);
@@ -115,6 +125,13 @@ def timeline(store, project, thread=None, before=None, limit=50):
                 if exp in registered and registered[exp] != job:
                     disputed.add(job)
                 owners[job].add(exp)
+        reviews = {
+            k: (e, d)
+            for k, e, d in db.execute(
+                """SELECT v.draft,v.experiment,v.decision FROM research_reviews v JOIN research_refs r ON r.draft=v.draft WHERE r.project=? ORDER BY v.id""",
+                (project,),
+            )
+        }
         selected = []
         for key, exp, job, reason, at, session in refs:
             if reason == "bridge":
@@ -129,6 +146,12 @@ def timeline(store, project, thread=None, before=None, limit=50):
                     reason = "unconfirmed"
                 elif matches:
                     exp = next(iter(matches))
+            if reason == "candidate" and key in reviews:
+                target, decision = reviews[key]
+                if decision == "accept" and target in names:
+                    reason, exp = "", target
+                elif decision == "reject":
+                    reason = "rejected"
             group = "pending" if reason else exp or "job:" + job
             item = groups.setdefault(
                 group,
@@ -163,6 +186,7 @@ def timeline(store, project, thread=None, before=None, limit=50):
                     "model": model,
                     "time": at,
                     "reason": REASONS.get(reason),
+                    "review": reviews.get(key, (None, None))[1],
                     "matched_job": job,
                 }
             )
@@ -173,8 +197,41 @@ def timeline(store, project, thread=None, before=None, limit=50):
         }
 
 
+class Review(BaseModel):
+    project: str = Field(min_length=1, max_length=128)
+    draft: int = Field(gt=0, lt=2**63)
+    experiment: str = Field(pattern=r"^E[1-9][0-9]*$")
+    decision: Literal["accept", "reject", "reset"]
+
+
 def install_threads(app, store):
     initialize(store)
+
+    @app.post("/api/threads/review")
+    def review(body: Review):
+        with store.open() as db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute(
+                """SELECT json_extract(d.body,'$.match.experiment') FROM research_refs r
+                JOIN research_drafts d ON d.id=r.draft AND d.project=r.project
+                WHERE r.project=? AND r.draft=? AND r.reason='candidate'""",
+                (body.project, body.draft),
+            ).fetchone()
+            if not row or row[0] != body.experiment:
+                raise HTTPException(409, "No matching proposal")
+            if (
+                body.decision == "accept"
+                and not db.execute(
+                    """SELECT 1 FROM records r JOIN local_projects p ON r.source=p.source WHERE p.name=? AND r.id=?""",
+                    (body.project, body.experiment),
+                ).fetchone()
+            ):
+                raise HTTPException(404, "Unknown experiment")
+            db.execute(
+                "INSERT INTO research_reviews(draft,experiment,decision,created) VALUES(?,?,?,?)",
+                (body.draft, body.experiment, body.decision, int(time.time())),
+            )
+        return body.model_dump()
 
     @app.get("/api/threads")
     def read(

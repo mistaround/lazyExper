@@ -1,3 +1,4 @@
+import { Proposal } from './Proposal.jsx'
 import React, { useState, useEffect } from 'react'
 export const kinds = {
   plan: '计划',
@@ -66,6 +67,7 @@ export function Research({ filter }) {
               .filter(Boolean)
               .join(' · ')}
           </p>
+          <Proposal draft={d} />
           {d.evidence.map((q, i) => (
             <blockquote key={i}>
               {q.quote}{' '}
