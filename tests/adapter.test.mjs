@@ -13,7 +13,7 @@ test('DSH exposes a skill and reads a real local ledger without initializing it'
   const dir = await mkdtemp(join(tmpdir(), 'lazyexper-'))
   t.after(() => rm(dir, { recursive: true, force: true }))
   const script = join(dir, 'index.mjs')
-  await copyFile(new URL('../adapters/dsh/index.js', import.meta.url), script)
+  await copyFile(new URL('../adapters/dsh/legacy.js', import.meta.url), script)
   await cp(
     new URL('../adapters/dsh/skills', import.meta.url),
     join(dir, 'skills'),

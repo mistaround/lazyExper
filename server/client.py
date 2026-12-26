@@ -4,13 +4,41 @@ import json
 import os
 import sys
 from urllib.error import HTTPError
-from urllib.parse import urlsplit
+from urllib.parse import urlencode, urlsplit
 from urllib.request import Request, build_opener
 
 from .memory import KINDS, NoRedirect
 
 
 def register(sub):
+    sub.add_parser("projects")
+    for cmd in ("create", "update", "report", "log", "show"):
+        p = sub.add_parser(cmd)
+        p.add_argument("--project", required=True)
+        if cmd != "create":
+            p.add_argument("experiment")
+        if cmd != "show":
+            p.add_argument("--request-id")
+        if cmd == "create":
+            p.add_argument("--parent")
+        if cmd in ("create", "update"):
+            p.add_argument("--name", required=cmd == "create")
+            for field in (
+                "commit",
+                "status",
+                "verdict",
+                "training-command",
+                "tracking-url",
+                "job-id",
+                "output-dir",
+                "checkpoint",
+                "motivation",
+                "hypothesis",
+                "conclusion",
+            ):
+                p.add_argument("--" + field)
+            p.add_argument("--change", action="append", dest="changes")
+            p.add_argument("--tag", action="append", dest="tags")
     for cmd in ("remember", "recall"):
         p = sub.add_parser(cmd)
         p.add_argument("--project", required=True)
@@ -37,7 +65,30 @@ def call(args):
         raise ValueError("Expected a local server")
     data = None
     route = args.command
-    if route == "job":
+    if route == "projects":
+        pass
+    elif route == "show":
+        route += "?" + urlencode(
+            {
+                "project": args.project,
+                "experiment": args.experiment.removeprefix("local/"),
+            }
+        )
+    elif route in ("create", "update", "log", "report"):
+        body = {
+            k: v
+            for k, v in vars(args).items()
+            if v is not None and k not in ("command", "db")
+        }
+        for key in ("parent", "experiment"):
+            if key in body:
+                body[key] = body[key].removeprefix("local/")
+        if route in ("log", "report"):
+            body["text"] = sys.stdin.read(100001)
+        body["action"] = route
+        data = json.dumps(body).encode()
+        route = "record"
+    elif route == "job":
         if not args.id.isalnum():
             raise ValueError("Invalid job")
         route = "jobs/" + args.id

@@ -11,7 +11,7 @@ import time
 from urllib.parse import urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
-from adapters.dsh.fleet import encode
+from .formatting import encode
 
 KINDS = ("observation", "evaluation", "hypothesis", "next_step")
 SCHEMA = """

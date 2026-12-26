@@ -30,6 +30,9 @@ function Studio() {
     }
     events.onmessage = (e) => {
       update(JSON.parse(e.data))
+      read('/lazyexper/tree.json?projects=1')
+        .then((data) => catalog(data.projects))
+        .catch(() => connect(false))
       read('/api/storage')
         .then(measure)
         .catch(() => measure(null))
@@ -116,6 +119,14 @@ function Studio() {
         </footer>
       </nav>
       <main>
+        {connected && !projects.length && (
+          <section className="welcome">
+            <h2>记录第一个实验</h2>
+            <p>让 Agent 登记基线，或在本机终端运行</p>
+            <code>lazyexper create --project PDM --name Baseline</code>
+            <p>提交后，这里会自动展示实验树。</p>
+          </section>
+        )}
         {projects.length > 0 && (
           <Panel
             key={fleet}

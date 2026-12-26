@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   copyFile,
+  readdir,
   mkdir,
   writeFile,
   mkdtemp,
@@ -24,7 +25,17 @@ async function buildPlugin(directory) {
     },
     footer: { js: 'return module.exports;}});' },
   })
-  await copyFile('lazyexper.py', join(directory, 'lazyexper.py'))
+}
+
+async function buildServer(root) {
+  await mkdir(join(root, 'dist/server'), { recursive: true })
+  await copyFile('ui/server/index.html', join(root, 'dist/server/index.html'))
+  await build({
+    ...common,
+    entryPoints: ['ui/server/main.jsx'],
+    outfile: join(root, 'dist/server/app.js'),
+    minify: true,
+  })
 }
 
 // Stage only the distributable files. Never ship a local user's exported tree.
@@ -42,7 +53,6 @@ if (process.argv.includes('--pack')) {
     for (const file of [
       'index.js',
       'cli.js',
-      'fleet.py',
       'cordis.patch.yml',
       'README.md',
     ]) {
@@ -54,6 +64,16 @@ if (process.argv.includes('--pack')) {
       join(stage, 'skills/lazyexper/SKILL.md'),
     )
     await buildPlugin(stage)
+    await buildServer(stage)
+    await mkdir(join(stage, 'server'))
+    for (const file of [
+      'app_cli.py',
+      'requirements-server.txt',
+      ...(await readdir('server'))
+        .filter((f) => f.endsWith('.py') && f !== 'sync.py')
+        .map((f) => join('server', f)),
+    ])
+      await copyFile(file, join(stage, file))
     await mkdir('dist', { recursive: true })
     execFileSync(
       process.execPath,
@@ -71,14 +91,7 @@ if (process.argv.includes('--pack')) {
   }
 } else {
   await buildPlugin('adapters/dsh')
-  await mkdir('dist/server', { recursive: true })
-  await copyFile('ui/server/index.html', 'dist/server/index.html')
-  await build({
-    ...common,
-    entryPoints: ['ui/server/main.jsx'],
-    outfile: 'dist/server/app.js',
-    minify: true,
-  })
+  await buildServer('.')
   // Isolated harness for testing the same component without DSH.
   await mkdir('dist/lazyexper', { recursive: true })
   await copyFile('examples/tree.json', 'dist/lazyexper/tree.json')

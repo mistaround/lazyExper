@@ -4,13 +4,16 @@ import logging
 import sqlite3
 import threading
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from .memory_api import install
-from .sync import ROOT, poll, source_ids
+from .records import catalog, install_records
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def packed(data):
@@ -24,16 +27,39 @@ def packed(data):
 class Service:
     def __init__(self, store, projects):
         self.store = store
+        self.native = projects is None
+        projects = catalog(store) if self.native else projects
         self.projects = projects
-        self.sources = [source_ids(p) for p in projects]
-        self.states = {}
+        if self.native:
+            self.sources = [{"local": p["source"]} for p in projects]
+        else:
+            from .sync import source_ids
+
+            self.sources = [source_ids(p) for p in projects]
+        self.states = {p["source"]: "online" for p in projects} if self.native else {}
         self.cache = {}
         self.versions = [0 for _ in projects]
         self.locks = [threading.Lock() for _ in projects]
         self.listeners = set()
         self.dirty = [asyncio.Event() for _ in projects]
 
+    def ensure(self, name, source):
+        for i, p in enumerate(self.projects):
+            if p["project"] == name:
+                return i
+        i = len(self.projects)
+        self.states[source] = "online"
+        self.sources.append({"local": source})
+        self.versions.append(0)
+        self.locks.append(threading.Lock())
+        self.dirty.append(asyncio.Event())
+        self.projects.append({"project": name, "source": source})
+        self.workers.append(asyncio.create_task(self.refresh(i)))
+        return i
+
     def invalidate(self, index):
+        if self.native:
+            self.cache.pop(index, None)
         self.dirty[index].set()
 
     def rebuild(self, index, initial=False):
@@ -72,15 +98,20 @@ class Service:
 
 def create_app(store, projects, interval=30):
     service = Service(store, projects)
+    projects = service.projects
 
     @asynccontextmanager
     async def lifespan(app):
         limit = asyncio.Semaphore(4)
-        workers = [
-            asyncio.create_task(poll(service, i, host, interval, limit))
-            for i, sources in enumerate(service.sources)
-            for host in sources
-        ]
+        service.workers = workers = []
+        if not service.native:
+            from .sync import poll
+
+            workers.extend(
+                asyncio.create_task(poll(service, i, host, interval, limit))
+                for i, sources in enumerate(service.sources)
+                for host in sources
+            )
         workers.append(asyncio.create_task(memory_worker()))
         workers.extend(
             asyncio.create_task(service.refresh(i)) for i in range(len(projects))
@@ -92,9 +123,11 @@ def create_app(store, projects, interval=30):
                 task.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
 
-    app = FastAPI(title="lazyExper", version="0.3.1-alpha.1", lifespan=lifespan)
+    app = FastAPI(title="lazyExper", version="0.4.0-alpha.1", lifespan=lifespan)
     app.state.service = service
     memory_worker = install(app, service)
+    if service.native:
+        install_records(app, service)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     @app.middleware("http")
@@ -145,14 +178,20 @@ def create_app(store, projects, interval=30):
 
         return StreamingResponse(stream(), media_type="text/event-stream")
 
-    index_arg = Query(0, ge=0, lt=len(projects))
+    index_arg = Query(0, ge=0)
+
+    def check(index):
+        if index >= len(projects):
+            raise HTTPException(404, "Unknown project")
 
     @app.get("/api/search")
     def search(q: str = Query(min_length=1, max_length=200), fleet: int = index_arg):
+        check(fleet)
         return store.search(service.sources[fleet], q)
 
     @app.get("/api/context")
     def context(experiment: str, fleet: int = index_arg):
+        check(fleet)
         try:
             result = store.context(service.sources[fleet], experiment)
         except ValueError as exc:
@@ -174,6 +213,7 @@ def create_app(store, projects, interval=30):
                     for i, p in enumerate(projects)
                 ]
             }
+        check(fleet)
         if experiment is None:
             return Response(service.tree(fleet), media_type="application/json")
         host, _, key = experiment.partition("/")

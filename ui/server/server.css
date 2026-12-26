@@ -129,3 +129,19 @@
     margin-top: 6px;
   }
 }
+.studio .welcome {
+  max-width: 540px;
+  margin: 14vh auto;
+  padding: 36px;
+  color: #24374a;
+  background: white;
+  border: 1px solid #dbe6ed;
+  border-radius: 16px;
+}
+.studio .welcome code {
+  display: block;
+  padding: 14px;
+  background: #eef7f5;
+  color: #086e61;
+  overflow-wrap: anywhere;
+}

@@ -11,20 +11,24 @@ from pathlib import Path
 
 from . import client
 from .store import Store, copy_database
-from .sync import ROOT, pull, source_ids
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
-def main():
+def main(argv=None, prog="python -m server"):
     os.umask(0o077)
-    root = argparse.ArgumentParser(prog="python -m server")
+    root = argparse.ArgumentParser(prog=prog)
     root.add_argument(
         "--db", type=Path, default=Path.home() / ".local/share/lazyexper/server.sqlite"
     )
     sub = root.add_subparsers(dest="command", required=True)
-    for cmd in ("serve", "sync"):
+    legacy = (ROOT / "server/sync.py").exists()
+    for cmd in ("serve", "sync") if legacy else ("serve",):
         p = sub.add_parser(cmd)
-        p.add_argument("--config", action="append", type=Path, default=[])
-        p.add_argument("--repo", action="append", type=Path, default=[])
+        p.set_defaults(config=[], repo=[])
+        if legacy:
+            p.add_argument("--config", action="append", type=Path, default=[])
+            p.add_argument("--repo", action="append", type=Path, default=[])
         if cmd == "serve":
             p.add_argument("--port", type=int, default=7380)
             p.add_argument("--interval", type=int, default=30)
@@ -32,8 +36,19 @@ def main():
     for cmd in ("backup", "restore"):
         sub.add_parser(cmd).add_argument("file", type=Path)
     client.register(sub)
-    args = root.parse_args()
-    if args.command in ("remember", "recall", "job", "usage"):
+    args = root.parse_args(argv)
+    if args.command in (
+        "projects",
+        "create",
+        "update",
+        "report",
+        "log",
+        "show",
+        "remember",
+        "recall",
+        "job",
+        "usage",
+    ):
         try:
             result = client.call(args)
         except (OSError, ValueError):
@@ -52,10 +67,6 @@ def main():
         print(json.dumps(store.stats()))
         return
     files = args.config
-    if not files and not args.repo:
-        files = [
-            Path(f) for f in os.getenv("LAZYEXPER_FLEET", "").split(os.pathsep) if f
-        ]
     projects = []
     for f in files:
         raw = f.read_bytes()
@@ -69,13 +80,15 @@ def main():
         projects.append(
             {"project": path.name, "local_repo": str(path), "hosts": {"local": {}}}
         )
-    if not projects or any(
+    if (args.command == "sync" and not projects) or any(
         not p.get("project") or not p.get("hosts") for p in projects
     ):
         root.error("specify --config or --repo with non-empty project and hosts")
     if len({p["project"] for p in projects}) != len(projects):
         root.error("project names must be unique")
     if args.command == "sync":
+        from .sync import pull, source_ids
+
         failed = False
         for project in projects:
             for host, source in source_ids(project).items():
@@ -112,7 +125,7 @@ def main():
 
     bind = "0.0.0.0" if os.getenv("LAZYEXPER_CONTAINER") == "1" else "127.0.0.1"
     uvicorn.run(
-        create_app(store, projects, args.interval),
+        create_app(store, projects or None, args.interval),
         host=bind,
         port=args.port,
         access_log=False,

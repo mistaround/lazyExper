@@ -34,13 +34,24 @@ def install(app, service):
     memory = Memory(store, Model.configured(store))
     pending = asyncio.Queue(maxsize=32)
     jobs = {}
-    projects = {p["project"]: i for i, p in enumerate(service.projects)}
 
     async def invoke(body):
-        index = projects.get(body.project)
+        index = next(
+            (i for i, p in enumerate(service.projects) if p["project"] == body.project),
+            None,
+        )
         if index is None:
             raise HTTPException(404, "Unknown project")
         sources = service.sources[index]
+        if service.native:
+            if isinstance(body, Remember) and "/" not in body.experiment:
+                body.experiment = "local/" + body.experiment
+            if (
+                isinstance(body, Recall)
+                and body.query.startswith("E")
+                and body.query[1:].isdigit()
+            ):
+                body.query = "local/" + body.query
         try:
             if isinstance(body, Recall):
                 return await asyncio.to_thread(
@@ -63,7 +74,7 @@ def install(app, service):
         except Conflict as exc:
             raise HTTPException(409, str(exc)) from exc
         except LookupError as exc:
-            raise HTTPException(404, "Experiment not synced") from exc
+            raise HTTPException(404, "Unknown experiment") from exc
         except ValueError as exc:
             raise HTTPException(400, "Invalid memory request") from exc
         except sqlite3.Error as exc:

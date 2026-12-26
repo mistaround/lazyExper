@@ -4,7 +4,7 @@ import { mkdtemp, writeFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { selectedWorkspace } from '../adapters/dsh/selection.mjs'
-import { workspaceSnapshot } from '../adapters/dsh/index.js'
+import { workspaceSnapshot } from '../adapters/dsh/legacy.js'
 import { parseTree } from '../ui/tree/model.mjs'
 
 test('only follow a unique main session and its root workspace', () => {

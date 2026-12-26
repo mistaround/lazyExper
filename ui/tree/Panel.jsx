@@ -183,7 +183,7 @@ export function Panel({
           {tree.activeHost && <b>dsh-remote · {tree.activeHost}</b>}
           {Object.entries(tree.hosts).map(([host, h]) => (
             <span key={host} data-state={h.state}>
-              {host} ·{' '}
+              {host === 'local' ? '本地记忆' : host} ·{' '}
               {
                 {
                   online: '在线',
@@ -220,7 +220,7 @@ export function Panel({
             <>
               <input
                 type="search"
-                placeholder="搜索服务器、实验或 ID"
+                placeholder="搜索实验或 ID"
                 value={query}
                 onChange={(e) => search(e.target.value)}
               />
@@ -291,7 +291,7 @@ export function Panel({
           onSelect={select}
         />
       ) : failed ? (
-        <p role="alert">无法读取实验树，请检查数据源或远端配置后重试。</p>
+        <p role="alert">无法读取实验树，请检查本地服务后重试。</p>
       ) : (
         '正在加载…'
       )}

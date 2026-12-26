@@ -15,7 +15,6 @@ services:
       - "127.0.0.1:7380:7380"
     volumes:
       - lazyexper-data:/data
-      - ${LAZYEXPER_CONFIG_DIR:-./config}:/config:ro
     read_only: true
     tmpfs:
       - /tmp

@@ -11,3 +11,4 @@
 adapters/dsh/client.js
 adapters/dsh/lazyexper.py
 adapters/dsh/tree.json
+server/sync.py

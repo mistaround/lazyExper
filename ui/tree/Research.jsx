@@ -130,7 +130,7 @@ export function Research({
       {!online ? (
         <p>离线摘要 · {node.change}。完整内容需重新连接。</p>
       ) : item === false ? (
-        <p role="alert">详情不可用，请确认远端 CLI 已更新并刷新。</p>
+        <p role="alert">详情不可用，请检查本地服务并刷新。</p>
       ) : !item ? (
         <p>正在读取实验记录…</p>
       ) : (

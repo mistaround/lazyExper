@@ -1,24 +1,44 @@
-# lazyExper for DSH Web
+# lazyExper
 
-需要 DSH Web 0.3.0-rc.4、Git 和 Python 3.10+。插件自带 CLI 和 lazyexper Skill，Agent 通过命令记录，Experiments 面板只读。升级前停止 DSH Web 并移除旧插件，保留远端账本。
+面向研究者和 Agent 的本地实验记忆系统。主 Agent 在实际环境中执行训练、管理代码、收集结果，按需把少量信息交给 lazyExper。工作台按工程展示实验树、时间线、笔记和报告。
 
-本地安装时在压缩包所在目录执行下列命令，然后打开 DSH 输出的本机地址。
+## 在 WSL2 或 Linux 上使用
+
+准备 Node.js、npm、Python 3.11+ 和 venv。下载对应版本的 tgz 后，在文件所在目录执行以下命令。
 
 ```sh
-dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.3.1-alpha.1.tgz"
+npm install -g ./mistaround-dsh-plugin-lazyexper-0.4.0-alpha.1.tgz
+lazyexper deploy -d --port 8080
+lazyexper create --project PDM --name Baseline --request-id baseline-1
+lazyexper create --project PDM --name '降低学习率' --parent E1 --change '学习率减半' --request-id lr-1
+```
+
+打开 http://127.0.0.1:8080 。首条记录自动创建工程。上述示例假设新工程从 E1 开始，实际请以返回编号为准。首次启动通过 pip 安装本机服务依赖。无需登录、Git 仓库或 SSH。无需在训练机安装任何组件。
+
+```sh
+lazyexper update --project PDM E2 --status running --job-id trial-2 --training-command 'python train.py'
+printf '%s' '首轮验证结束' | lazyexper log --project PDM E2
+printf '%s' '边缘偏灰可能和损失权重有关' | lazyexper remember --project PDM --experiment E2 --kind hypothesis --request-id gray-1
+printf '%s' '## 结论
+高光有所改善，边缘偏灰，需复测。' | lazyexper report --project PDM E2
+lazyexper update --project PDM E2 --status completed --verdict unclear --conclusion '待复测'
+lazyexper show --project PDM E2
+printf '%s' '高光' | lazyexper recall --project PDM
+```
+
+命令、提交号、监控链接和路径均作为文本保存。工作台仅反映已提交的内容，不自动发现任务或监控进度。默认仅本地检索，可选配独立模型处理指定片段。请勿提交密钥、完整日志或训练数据。
+
+## DSH Web
+
+工作台可独立运行。需要 DSH 面板和 Skill 时，将同一个 tgz 安装到 DSH Web。先移除旧版插件，再运行以下命令。
+
+```sh
+dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.4.0-alpha.1.tgz"
+export LAZYEXPER_SERVER=http://127.0.0.1:8080
 dsh web --no-open
 ```
 
-卸载前停止 Web 服务，再执行 `dsh plugin --profile web remove @mistaround/dsh-plugin-lazyexper`。目标宿主为 DSH Web 0.3.0-rc.4。
+在 WSL 运行记忆命令，远端操作仍交给 dsh-remote 或其他已有工具。插件默认连接本机 7380 端口。自定义端口时请在启动 DSH 前设置上述变量。
 
-## WSL 远端模式
 
-WSL 安装 Python 3.10+ 与 OpenSSH 客户端，远端准备好 Python 3.10+、Git 和源码仓库中的 lazyexper.py。按仓库 docs/REMOTE.md 配置后，在启动 DSH 的终端中指定 LAZYEXPER_FLEET 指向本地配置文件的绝对路径。Experiments 会切换到远端只读摘要，选中节点时读取详情，页面可见时约每 30 秒刷新。仅对受信任的本地用户开放该 DSH 实例。请将包内 lazyexper.py 同步到各台远端，并将实际路径告知 Agent。未配置远端时使用 DSH 当前本地 Git 工作区，也可以用 LAZYEXPER_LOCAL 指定本地仓库绝对路径。首次登记请让 Agent 确认主机和目录，再执行 init 和 create。
-
-### 跟随 dsh-remote 工作区（可选）
-
-使用 dsh-remote 2.1.2 时，可把 LAZYEXPER_WORKSPACES 设置为一份或多份 fleet.json 的绝对路径，在 WSL 中用冒号分隔。打开远端会话后进入 Experiments。插件根据 SSH 别名和远端目录精确选择项目，仍使用系统 OpenSSH 读取摘要。此设置优先于 LAZYEXPER_FLEET，匹配失败会显示提示。详见仓库 docs/REMOTE.md。
-
-## 使用本地 Server
-
-按仓库 docs/SERVER.md 单独启动 v0.3 服务。运行 dsh web 前设置 `export LAZYEXPER_SERVER=http://127.0.0.1:7380`。插件将从本地服务读取工程和报告。未设置时仍支持原 SSH 直连。LAZYEXPER_WORKSPACES 跟随模式需要服务加载同一份配置。服务本体单独分发。
+0.4 预览版采用本地工程目录。旧版 SSH 镜像数据保留在原数据库中，不会自动并入新工程。旧版同步、Git 和模拟工具仅保留在源码中，安装包不包含这些工具。

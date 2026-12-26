@@ -9,13 +9,13 @@ from contextlib import closing, contextmanager
 from pathlib import Path
 from uuid import UUID, uuid5
 
-from adapters.dsh.fleet import assemble, encode
-from lazyexper import brief, summary_row
-
+from .formatting import assemble, brief, encode, summary_row
 from .memory import SCHEMA as MEMORY_SCHEMA
 
 SCHEMA = """
 PRAGMA journal_mode=WAL;
+CREATE TABLE IF NOT EXISTS local_projects(name TEXT UNIQUE,source TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS local_requests(source TEXT,request TEXT,digest TEXT,id TEXT, PRIMARY KEY(source,request));
 CREATE TABLE IF NOT EXISTS sources(
     source TEXT PRIMARY KEY, project TEXT, cursor INTEGER, fetched INTEGER);
 CREATE TABLE IF NOT EXISTS records(

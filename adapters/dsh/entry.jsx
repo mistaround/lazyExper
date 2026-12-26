@@ -1,21 +1,8 @@
 import React, { useSyncExternalStore } from 'react'
-import { selectedWorkspace } from './selection.mjs'
 import { Panel } from '../../ui/tree/Panel.jsx'
 
-export const inject = ['slots', 'locale', 'sessions', 'workspaces']
+export const inject = ['slots', 'locale']
 export function apply(ctx) {
-  const sessions = ctx.get('sessions').list
-  const workspaces = ctx.get('workspaces').list
-  const subscribe = (notify) => {
-    const a = sessions.subscribe(notify)
-    const b = workspaces.subscribe(notify)
-    return () => {
-      a()
-      b()
-    }
-  }
-  const current = () =>
-    selectedWorkspace(sessions.getSnapshot(), workspaces.getSnapshot())
   // The main panel owns selection. The sidebar only mirrors it while open.
   let sidebar = null
   const listeners = new Set()
@@ -110,51 +97,40 @@ export function apply(ctx) {
     )
   }
   function BoundPanel() {
-    const workspace = useSyncExternalStore(subscribe, current)
-    const list = useSyncExternalStore(subscribe, () => workspaces.getSnapshot())
     const [fixed, setFixed] = React.useState()
     const [choice, choose] = React.useState(null)
-    React.useEffect(() => choose(null), [workspace])
     const views = React.useRef(new Map())
     React.useEffect(() => {
       const abort = new AbortController()
-      fetch('/lazyexper/tree.json?projects=1', {
-        cache: 'no-store',
-        signal: abort.signal,
-      })
-        .then((r) => r.json())
-        .then((data) => setFixed(data.projects))
-        .catch(() => {
-          if (!abort.signal.aborted) setFixed([])
+      const load = () =>
+        fetch('/lazyexper/tree.json?projects=1', {
+          cache: 'no-store',
+          signal: abort.signal,
         })
-      return () => abort.abort()
+          .then((r) => r.json())
+          .then((data) => setFixed(data.projects))
+          .catch(() => {
+            if (!abort.signal.aborted) setFixed(null)
+          })
+      load()
+      const timer = setInterval(load, 10000)
+      return () => {
+        clearInterval(timer)
+        abort.abort()
+      }
     }, [])
-    const items = React.useMemo(() => {
-      if (fixed)
-        return fixed.map((item) => ({
-          ...item,
-          key: 'fleet-' + (item.fleet ?? 'local'),
-        }))
-      const rows = (list?.items ?? []).map((w) => ({
-        key: w.workspaceId,
-        workspace: w.workspaceId,
-        title: w.title || w.path.split('/').pop(),
-      }))
-      if (!rows.some((row) => row.key === workspace))
-        rows.unshift({ key: workspace, workspace, title: '当前会话' })
-      return rows
-    }, [fixed, list, workspace])
-    const pick = React.useCallback(
-      (key) => choose({ key, workspace }),
-      [workspace],
-    )
-    const active =
-      (choice?.workspace === workspace &&
-        items.find((i) => i.key === choice.key)) ||
-      items.find((i) => i.key === workspace) ||
-      items[0]
     if (fixed === undefined) return null
-    if (!active) return <p>读取工程列表失败，请检查配置后重新打开。</p>
+    if (!fixed) return <p>请启动 lazyexper deploy 并检查 LAZYEXPER_SERVER。</p>
+    const items = fixed.map((p) => ({ ...p, key: 'fleet-' + p.fleet }))
+    const active = items.find((p) => p.key === choice) || items[0]
+    const pick = choose
+    if (!active)
+      return (
+        <p>
+          让 Agent 登记第一个实验，或运行 lazyexper create --project PDM --name
+          Baseline。
+        </p>
+      )
     if (!views.current.has(active.key))
       views.current.set(active.key, { viewport: {} })
     return (
