@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
 
 from .formatting import detail_row, encode, summary_row, validate_link
+from .threads import timeline
 
 
 class Record(BaseModel):
@@ -176,6 +177,9 @@ def install_records(app, service):
             raise HTTPException(404, "Unknown experiment")
         return {
             "experiment": item,
+            "research": timeline(service.store, project, experiment, limit=10)[
+                "entries"
+            ],
             "context": service.store.context({"local": source}, "local/" + experiment),
         }
 

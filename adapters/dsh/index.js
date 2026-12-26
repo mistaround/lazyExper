@@ -1,3 +1,4 @@
+import { connection } from './connection.js'
 import { registerCapture } from './capture.js'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -28,17 +29,12 @@ export function registerSkill(skills) {
   }))
 }
 
-async function localServer(base, params) {
+async function readServer(params) {
+  const { url: base, headers } = connection()
   const url = new URL('/lazyexper/tree.json', base)
-  if (
-    url.protocol !== 'http:' ||
-    !['127.0.0.1', 'localhost'].includes(url.hostname) ||
-    url.username ||
-    url.password
-  )
-    throw Error('Expected loopback server')
   url.search = new URLSearchParams(params)
   const response = await fetch(url, {
+    headers,
     redirect: 'error',
     signal: AbortSignal.timeout(5000),
   })
@@ -69,10 +65,7 @@ export function apply(ctx) {
             ? { fleet, experiment }
             : { fleet }
         try {
-          const body = await localServer(
-            process.env.LAZYEXPER_SERVER || 'http://127.0.0.1:7380',
-            query,
-          )
+          const body = await readServer(query)
           return new Response(body, {
             headers: {
               'Content-Type': 'application/json',

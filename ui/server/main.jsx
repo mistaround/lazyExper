@@ -1,3 +1,5 @@
+import { Threads } from './Threads.jsx'
+import { Settings } from './Settings.jsx'
 import React, { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Panel } from '../tree/Panel.jsx'
@@ -11,7 +13,18 @@ async function read(url, signal) {
 }
 
 function Studio() {
-  const [inbox, openInbox] = useState(false)
+  const [inbox, setInbox] = useState(false)
+  const editing = useRef(false)
+  function openInbox(next) {
+    if (
+      next !== inbox &&
+      editing.current &&
+      !window.confirm('放弃未保存的研究设置？')
+    )
+      return false
+    setInbox(next)
+    return true
+  }
   const [projects, catalog] = useState([])
   const [fleet, choose] = useState('0')
   const [versions, update] = useState([])
@@ -74,8 +87,29 @@ function Studio() {
         <button aria-pressed={!inbox} onClick={() => openInbox(false)}>
           实验工作台
         </button>
-        <button aria-pressed={inbox} onClick={() => openInbox(true)}>
+        <button
+          aria-pressed={inbox === 'threads'}
+          onClick={() => openInbox('threads')}
+        >
+          实验脉络
+        </button>
+        <button
+          aria-pressed={inbox === 'inbox'}
+          onClick={() => openInbox('inbox')}
+        >
           会话收件箱
+        </button>
+        <button
+          aria-pressed={inbox === 'archive'}
+          onClick={() => openInbox('archive')}
+        >
+          会话归档
+        </button>
+        <button
+          aria-pressed={inbox === 'settings'}
+          onClick={() => openInbox('settings')}
+        >
+          研究设置
         </button>
         <h2>研究工程</h2>
         <div className="projects">
@@ -84,7 +118,7 @@ function Studio() {
               key={p.fleet}
               aria-pressed={!inbox && fleet === p.fleet}
               onClick={() => {
-                openInbox(false)
+                if (!openInbox(false)) return
                 focus(null)
                 search('')
                 choose(p.fleet)
@@ -133,7 +167,13 @@ function Studio() {
         </footer>
       </nav>
       <main>
-        {inbox && <Inbox />}
+        {inbox === 'threads' ? (
+          <Threads />
+        ) : inbox === 'settings' ? (
+          <Settings editing={editing} projects={projects} />
+        ) : (
+          inbox && <Inbox key={inbox} mode={inbox} />
+        )}
         {!inbox && connected && !projects.length && (
           <section className="welcome">
             <h2>记录第一个实验</h2>

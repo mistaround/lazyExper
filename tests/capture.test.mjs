@@ -111,3 +111,50 @@ test('queue never evicts unacknowledged entries to admit more', async (t) => {
   await q.flush()
   q.close()
 })
+
+test('archive keeps long filtered messages on refusal and never retries them as inbox', async (t) => {
+  const options = settings(t)
+  const text = '实验🧪'.repeat(20000)
+  let q = openQueue({
+    ...options,
+    archive: true,
+    send: async () => ({ ok: false, status: 507 }),
+  })
+  q.capture(session, message(1, text + ' token=secret'))
+  await assert.rejects(q.flush())
+  q.close()
+  const calls = []
+  const send = async (url, req) => {
+    calls.push([url.pathname, JSON.parse(req.body).events[0].text])
+    return Response.json({ accepted: 1 })
+  }
+  q = openQueue({ ...options, send })
+  await q.flush()
+  q.close()
+  assert.equal(calls.length, 0)
+  q = openQueue({ ...options, archive: true, send })
+  await q.flush()
+  await q.flush()
+  q.close()
+  assert.deepEqual(calls, [['/api/archive', text + ' [redacted]']])
+})
+
+test('archive conflict does not block another workspace', async (t) => {
+  const delivered = []
+  const q = openQueue({
+    ...settings(t),
+    archive: true,
+    bindings: { '/work': 'P', '/other': 'Q' },
+    send: async (_, req) => {
+      const { project } = JSON.parse(req.body)
+      if (project === 'P') return new Response('', { status: 409 })
+      delivered.push(project)
+      return Response.json({ accepted: 1 })
+    },
+  })
+  q.capture(session, message(1))
+  q.capture({ id: 'second', header: { cwd: '/other' } }, message(1))
+  await assert.rejects(q.flush())
+  assert.deepEqual(delivered, ['Q'])
+  q.close()
+})

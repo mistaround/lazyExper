@@ -1,3 +1,4 @@
+import { connection, target } from './connection.js'
 import { createHash } from 'node:crypto'
 import { mkdirSync, closeSync, openSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -12,34 +13,40 @@ function workspace(data) {
   return data.host ? data.host.id + ':' + data.host.cwd : data.cwd
 }
 
-function visible(message) {
+function visible(message, archive) {
   let text = ''
+  const max = archive ? 2097152 : 8192
   for (const block of message?.content ?? []) {
     if (block.type !== 'text' || typeof block.text !== 'string') continue
-    text += block.text.slice(0, 8192 - text.length)
-    if (text.length >= 8192) break
+    if (archive && block.text.length > max - text.length)
+      throw Error('Message too large')
+    text += block.text.slice(0, max - text.length)
+    if (!archive && text.length >= max) break
   }
+  if (archive && text.length > 1048576 && Array.from(text).length > 1048576)
+    throw Error('Message too large')
   if (/-----BEGIN [^-]*PRIVATE KEY-----/i.test(text))
     return '[private key omitted]'
   return text
+    .toWellFormed()
     .replace(/https?:\/\/[^\s]+/gi, '[link]')
     .replace(
-      /(?:bearer\s+|sk-|[\w-]*(?:password|secret|token|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s,;]+/gi,
+      /(?:bearer\s+|sk-|(?<![\w-])[\w-]*(?:password|secret|token|api[_-]?key)["']?\s*[:=]\s*["']?)[^\s,;]+/gi,
       '[redacted]',
     )
     .replace(/[a-zA-Z0-9+/=_-]{100,}/g, '[blob]')
     .trim()
 }
 
-export function excerpt(event) {
+export function excerpt(event, archive = false) {
   const { type, data } = event
   let role, text
   if (type === 'user/message' && data.source?.kind === 'user') {
     role = 'user'
-    text = visible(data)
+    text = visible(data, archive)
   } else if (type === 'assistant/message') {
     role = 'assistant'
-    text = visible(data.message)
+    text = visible(data.message, archive)
   } else if (type === 'tool/result') {
     role = 'tool'
     const ids = [
@@ -56,6 +63,11 @@ export function excerpt(event) {
         .join(', ')
   }
   if (!text) return null
+  if (archive) {
+    if (text.length > 1048576 && Array.from(text).length > 1048576)
+      throw Error('Message too large')
+    return { role, text, truncated: false }
+  }
   return {
     role,
     text: Array.from(text).slice(0, limit).join(''),
@@ -69,20 +81,12 @@ export function openQueue({
   directory,
   base,
   bindings,
+  credentials = () => target(base),
   send = fetch,
+  archive = false,
   maxBytes = MAX_BYTES,
 }) {
-  const url = new URL(base)
-  if (
-    url.protocol !== 'http:' ||
-    !['localhost', '127.0.0.1'].includes(url.hostname) ||
-    url.username ||
-    url.password ||
-    url.pathname !== '/' ||
-    url.search ||
-    url.hash
-  )
-    throw Error('Expected a local server')
+  const { url } = credentials()
   const scopes = new Map()
   for (const [path, name] of Object.entries(bindings)) {
     if (
@@ -93,7 +97,14 @@ export function openQueue({
     )
       throw Error('Invalid project mapping')
     const id = createHash('sha256')
-      .update(JSON.stringify([url.origin, path, name]))
+      .update(
+        JSON.stringify([
+          url.origin,
+          path,
+          name,
+          ...(archive ? ['archive'] : []),
+        ]),
+      )
       .digest('hex')
     scopes.set(path, { id, project: name.trim() })
   }
@@ -146,7 +157,13 @@ export function openQueue({
     if (event.type === 'turn/start') state.turn = event.data.turn
     const scope = scopes.get(state.cwd)
     if (!scope) return
-    const entry = excerpt(event)
+    let entry
+    try {
+      entry = excerpt(event, archive)
+    } catch (error) {
+      db.exec('UPDATE counters SET dropped=dropped+1')
+      throw error
+    }
     if (!entry) return
     if (
       typeof session.id !== 'string' ||
@@ -181,30 +198,52 @@ export function openQueue({
     if (full) throw Error('Outbox full')
   }
   async function pump() {
+    let failure
     for (const { id, project } of scopes.values()) {
-      const rows = head.all(id)
-      if (!rows.length) continue
-      const events = rows.map((r) => JSON.parse(r.payload))
-      const res = await send(new URL('/api/capture', url), {
-        method: 'POST',
-        redirect: 'error',
-        signal: AbortSignal.timeout(5000),
-        headers: { 'Content-Type': 'application/json', 'X-LazyExper': '1' },
-        body: JSON.stringify({ project, events }),
-      })
-      if (!res.ok) throw Error('Capture unavailable')
-      const ack = await res.json()
       if (closed) return
-      if (ack.accepted !== rows.length) throw Error('Incomplete acknowledgment')
-      db.exec('BEGIN IMMEDIATE')
       try {
-        for (const row of rows) remove.run(row.id)
-        db.exec('COMMIT')
+        const pending = head.all(id)
+        if (!pending.length) continue
+        for (const rows of archive ? pending.map((row) => [row]) : [pending]) {
+          if (closed) return
+          const events = rows.map((r) => JSON.parse(r.payload))
+          const current = credentials()
+          if (current.url.origin !== url.origin)
+            throw Error('Restart DSH after changing servers')
+          const res = await send(
+            new URL(archive ? '/api/archive' : '/api/capture', url),
+            {
+              method: 'POST',
+              redirect: 'error',
+              signal: AbortSignal.timeout(5000),
+              headers: {
+                ...current.headers,
+                'Content-Type': 'application/json',
+                'X-LazyExper': '1',
+              },
+              body: JSON.stringify({ project, events }),
+            },
+          )
+          if (!res.ok) throw Error('Capture unavailable')
+          const ack = await res.json()
+          if (closed) return
+          if (ack.accepted !== rows.length)
+            throw Error('Incomplete acknowledgment')
+          db.exec('BEGIN IMMEDIATE')
+          try {
+            for (const row of rows) remove.run(row.id)
+            db.exec('COMMIT')
+          } catch (error) {
+            db.exec('ROLLBACK')
+            throw error
+          }
+        }
       } catch (error) {
-        db.exec('ROLLBACK')
-        throw error
+        // A conflict in one project must not block unrelated workspaces.
+        failure ??= error
       }
     }
+    if (failure) throw failure
   }
   return {
     capture,
@@ -230,12 +269,13 @@ export function registerCapture(ctx) {
   try {
     queue = openQueue({
       directory: join(homedir(), '.local/share/lazyexper'),
-      base: process.env.LAZYEXPER_SERVER || 'http://127.0.0.1:7380',
+      credentials: connection,
       bindings: JSON.parse(config),
+      archive: process.env.LAZYEXPER_ARCHIVE === '1',
     })
   } catch {
     console.warn(
-      '[lazyExper] Automatic capture disabled. Check LAZYEXPER_CAPTURE, local URL, Node 24 and disk access.',
+      '[lazyExper] Automatic capture disabled. Check LAZYEXPER_CAPTURE, login, Node 24 and disk access.',
     )
     return
   }

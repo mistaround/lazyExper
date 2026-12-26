@@ -45,7 +45,7 @@ remember --model 将选定片段（上限 16000 字符）发给模型，提炼 1
 
 ## 主 Agent 直接调用 HTTP
 
-服务默认位于 http://127.0.0.1:7380 。仅供可信本机进程使用，无用户鉴权。POST 需要 Content-Type 为 application/json 和请求头 X-LazyExper 值为 1。
+服务默认位于 http://127.0.0.1:7380 。免登录模式仅供可信本机进程使用。远程模式请先[登录](DEPLOY.md)，模型参数配置在服务端。POST 需要 Content-Type 为 application/json 和请求头 X-LazyExper 值为 1。
 
 ```sh
 curl -fsS http://127.0.0.1:7380/api/remember -H 'X-LazyExper: 1' \

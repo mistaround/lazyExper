@@ -4,7 +4,8 @@
   "scripts": {
     "build": "node build.mjs",
     "test": "node --test",
-    "pack:server": "npm run build && npm run pack:dsh && python3 scripts/pack_server.py",
+    "pack:server": "npm run build && npm run pack:cli && npm run pack:dsh && python3 scripts/pack_server.py",
+    "pack:cli": "node build.mjs --pack --cli",
     "pack:dsh": "node build.mjs --pack"
   },
   "devDependencies": {

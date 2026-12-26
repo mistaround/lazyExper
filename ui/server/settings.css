@@ -1,0 +1,187 @@
+.preferences {
+  height: 100%;
+  overflow: auto;
+  padding: 34px max(24px, calc(50% - 410px)) 64px;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+.preferences * {
+  box-sizing: border-box;
+}
+.preferences h2,
+.preferences h3 {
+  margin: 0;
+}
+.preferences h2 {
+  font-size: 24px;
+}
+.preferences h3 {
+  font-size: 17px;
+}
+.preferences header,
+.preferences .line,
+.preferences .revision {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.preferences p,
+.preferences small {
+  color: #587084;
+  line-height: 1.7;
+  display: block;
+  margin: 7px 0 16px;
+}
+.preferences small {
+  font-size: 13px;
+}
+.preferences button,
+.preferences select,
+.preferences input,
+.preferences textarea {
+  font: inherit;
+  border: 1px solid #cedbe4;
+  background: white;
+  color: inherit;
+  border-radius: 8px;
+  padding: 9px 13px;
+  max-width: 100%;
+}
+.preferences button {
+  cursor: pointer;
+  font-weight: 550;
+}
+.preferences button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.preferences button:hover:not(:disabled) {
+  background: #edf6f5;
+}
+.preferences button.primary {
+  background: #067669;
+  border-color: #067669;
+  color: white;
+}
+.preferences button.primary:hover:not(:disabled) {
+  background: #075e55;
+}
+.preferences .line input,
+.preferences .line select {
+  flex: 1;
+  min-width: 150px;
+}
+.preferences input[type='number'] {
+  width: 135px;
+  margin-left: 14px;
+}
+.preferences label {
+  font-weight: 550;
+}
+.preferences textarea {
+  width: 100%;
+  display: block;
+  resize: vertical;
+  margin-top: 14px;
+  line-height: 1.8;
+  padding: 16px;
+  background: #fbfcfd;
+}
+.preferences :focus-visible {
+  outline: 2px solid #2a9386;
+  outline-offset: 1px;
+}
+.preferences .tabs {
+  display: flex;
+  gap: 20px;
+  overflow: auto;
+  border-bottom: 1px solid #dbe4eb;
+  margin: 10px 0 22px;
+}
+.preferences .tabs button {
+  border-radius: 0;
+  border: 0;
+  padding: 10px 0;
+  white-space: nowrap;
+  background: transparent;
+  color: #586e80;
+  border-bottom: 3px solid transparent;
+}
+.preferences .tabs [aria-pressed='true'] {
+  border-color: #08786e;
+  color: #08786e;
+}
+.preferences fieldset {
+  min-width: 0;
+  padding: 26px 30px;
+  margin: 0;
+  background: white;
+  border: 1px solid #dce6ed;
+  border-radius: 14px;
+}
+.preferences hr {
+  border: none;
+  border-top: 1px solid #e0e8ed;
+  margin: 24px 0;
+}
+.preferences .tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 14px 0 23px;
+}
+.preferences .tags button,
+.preferences p[role='status'] {
+  background: #e5f6f1;
+  color: #066d62;
+  border: none;
+  padding: 6px 12px;
+}
+.preferences p[role='alert'] {
+  color: #9b381e;
+  background: #fff1e9;
+  padding: 10px;
+}
+.preferences .revision,
+.preferences article {
+  padding: 16px 0;
+  border-bottom: 1px solid #e6ebf0;
+}
+.preferences .revision small {
+  margin: 4px 0;
+}
+.preferences .samples {
+  max-height: 275px;
+  overflow: auto;
+  margin-top: 12px;
+}
+.preferences .samples label {
+  display: flex;
+  gap: 10px;
+  align-items: start;
+  padding: 10px;
+  background: #f6f9fb;
+  margin-bottom: 5px;
+  font-weight: 400;
+  cursor: pointer;
+}
+.preferences .samples label:has(:checked) {
+  background: #eaf7f4;
+}
+.preferences .samples input {
+  accent-color: #08786e;
+}
+.preferences .samples small {
+  margin: 0;
+}
+.preferences .output {
+  margin-top: 22px;
+}
+.preferences blockquote {
+  border-left: 3px solid #71bdaf;
+  padding-left: 12px;
+  margin: 8px 0;
+  color: #496071;
+}

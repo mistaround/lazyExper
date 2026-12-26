@@ -41,3 +41,40 @@ test('DSH reads only the local memory API', async (t) => {
   assert.equal((await read('projects=1')).status, 503)
   assert.equal(mock.mock.callCount(), 1)
 })
+
+test('HTTPS reads require a credential, refuse redirects and never put tokens in the URL', async (t) => {
+  const saved = { ...process.env }
+  t.after(() => {
+    for (const k of ['LAZYEXPER_SERVER', 'LAZYEXPER_TOKEN']) {
+      if (saved[k] === undefined) delete process.env[k]
+      else process.env[k] = saved[k]
+    }
+  })
+  process.env.LAZYEXPER_SERVER = 'https://memory.example.org'
+  process.env.LAZYEXPER_TOKEN = 'x'.repeat(40)
+  let handle
+  apply({
+    skills: { registerProvider() {} },
+    effect: (fn) => fn(),
+    webServer: {
+      register(r) {
+        handle = r.resource
+      },
+    },
+  })
+  const mock = t.mock.method(global, 'fetch', async (url, opts) => {
+    assert.equal(
+      url.href,
+      'https://memory.example.org/lazyexper/tree.json?projects=1',
+    )
+    assert.equal(opts.headers.Authorization, 'Bearer ' + 'x'.repeat(40))
+    assert.equal(opts.redirect, 'error')
+    return Response.json({ projects: [] })
+  })
+  const read = () =>
+    handle(new Request('http://localhost/lazyexper/tree.json?projects=1'))
+  assert.equal((await read()).status, 200)
+  process.env.LAZYEXPER_SERVER = 'http://memory.example.org'
+  assert.equal((await read()).status, 503)
+  assert.equal(mock.mock.callCount(), 1)
+})

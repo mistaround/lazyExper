@@ -19,21 +19,29 @@ HOME = Path.home()
 DATA = HOME / ".local/share/lazyexper"
 STATE = DATA / "service.json"
 LOG = DATA / "service.log"
-VERSION = "0.5.0-alpha.1"
+VERSION = "0.6.2-alpha.1"
 HELP = """lazyExper · 本地研究记忆
 
+  lazyexper login URL | logout             保存或移除远程凭据
+  lazyexper init --data-dir DIR            在独立服务器创建访问密钥
+  lazyexper rotate-key --data-dir DIR      轮换密钥
   lazyexper deploy [--port 7380] [-d]     启动工作台，-d 后台运行
-  lazyexper status | stop                  查看或停止服务
+  lazyexper status                         检查连接或本机服务
+  lazyexper stop                           停止本机服务
   lazyexper capture | inbox                采集队列状态与最近会话片段
+  lazyexper threads --project P [--thread E1] 跨会话实验脉络
+  lazyexper research --project P           研究草稿、引文与积压情况
+  lazyexper archive [--id N]               查看归档列表或消息全文
   lazyexper projects                       列出工程
   lazyexper create --project P --name X    登记实验，可用 --parent E1
   lazyexper update --project P E1          更新元数据或结论
   lazyexper log | report                   从标准输入保存进展或 Markdown 报告
   lazyexper show --project P E1            查看实验、父链和笔记
   lazyexper remember | recall | job | usage 研究笔记和检索
-  lazyexper backup FILE | restore FILE | stats  本机数据管理
+  lazyexper stats                          查看存储情况
+  lazyexper backup FILE | restore FILE     本机数据管理
 
-无须 Git、SSH 或登录。仅记录提交的信息，不执行训练命令。
+本机模式无须登录，远程使用 HTTPS。仅记录提交的信息，不执行训练命令。
 """
 
 
@@ -93,8 +101,27 @@ def deploy(args):
             "Already running. Use lazyexper status or lazyexper stop first."
         )
     with socket.socket() as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", args.port))
-    params = ["serve", "--port", str(args.port)]
+    directory = args.data_dir.resolve()
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    params = [
+        "--db",
+        str(directory / "server.sqlite"),
+        "serve",
+        "--port",
+        str(args.port),
+    ]
+    from server.connection import endpoint, key_at
+
+    if args.archive_max_mib < 0 or (args.archive_max_mib and not args.archive):
+        raise ValueError("Use --archive with a non-negative quota")
+    if args.archive:
+        params.extend(["--archive", "--archive-max-mib", str(args.archive_max_mib)])
+    if args.public_url:
+        params.extend(["--public-url", endpoint(args.public_url, remote=True)])
+    auth = directory / "api.key"
+    key = key_at(auth) if args.public_url or auth.exists() else None
     python = runtime()
     token = os.urandom(16).hex()
     url = f"http://127.0.0.1:{args.port}"
@@ -110,14 +137,22 @@ def deploy(args):
             stderr=subprocess.STDOUT if args.detach else None,
         )
     try:
-        opener = build_opener(ProxyHandler({}))
+        from urllib.request import Request
+
+        from server.connection import NoRedirect
+
+        opener = build_opener(ProxyHandler({}), NoRedirect())
+        health = Request(
+            url + "/api/storage",
+            headers={"Authorization": "Bearer " + key} if key else {},
+        )
         for _ in range(200):
             if proc.poll() is not None:
                 raise ValueError(
                     f"Startup failed. Check {LOG}" if args.detach else "Startup failed"
                 )
             try:
-                with opener.open(url + "/api/storage", timeout=0.5) as response:
+                with opener.open(health, timeout=0.5) as response:
                     if "memories" in json.load(response):
                         break
             except OSError:
@@ -125,8 +160,18 @@ def deploy(args):
             time.sleep(0.1)
         else:
             raise ValueError("Startup timeout")
-        save(STATE, {"pid": proc.pid, "url": url, "instance": token})
-        print(f"lazyExper  {url}\nDSH: export LAZYEXPER_SERVER={url}", flush=True)
+        save(
+            STATE,
+            {
+                "pid": proc.pid,
+                "url": url,
+                "instance": token,
+                "data_dir": str(directory),
+                "public_url": args.public_url,
+                "auth": bool(key),
+            },
+        )
+        print(f"lazyExper  {args.public_url or url}", flush=True)
     except BaseException:
         proc.terminate()
         proc.wait()
@@ -137,9 +182,31 @@ def deploy(args):
 def main(argv):
     os.umask(0o077)
     cmd = argv[0] if argv else "--help"
+    client_only = not (ROOT / "server/app.py").exists()
     if cmd in ("--help", "-h", "help"):
-        print(HELP)
+        for line in HELP.splitlines():
+            if client_only and line.startswith(
+                tuple(
+                    "  lazyexper " + name + " "
+                    for name in ("init", "rotate-key", "deploy", "stop", "backup")
+                )
+            ):
+                continue
+            print(line)
         return
+    if client_only and cmd in (
+        "init",
+        "rotate-key",
+        "deploy",
+        "stop",
+        "backup",
+        "restore",
+    ):
+        raise ValueError("Use the standalone server kit for administration.")
+    if cmd in ("login", "logout", "init", "rotate-key"):
+        from server.connection import manage
+
+        return manage(argv)
     if cmd == "capture":
         import sqlite3
         from contextlib import closing
@@ -159,35 +226,81 @@ def main(argv):
     if cmd in ("--version", "-V"):
         print(VERSION)
         return
+    from server.connection import PROFILE, connection, probe
+
+    state = running()
+    configured = bool(os.getenv("LAZYEXPER_SERVER") or PROFILE.exists())
+    if state and not configured:
+        os.environ["LAZYEXPER_SERVER"] = state["url"]
+        if state.get("auth"):
+            from server.connection import key_at
+
+            os.environ["LAZYEXPER_TOKEN"] = key_at(Path(state["data_dir"]) / "api.key")
+    if cmd == "status" and (configured or client_only):
+        base, key = connection()
+        probe(base, key)
+        print(json.dumps({"running": True, "url": base, "mode": "client"}))
+        return
     if cmd in (
-        "inbox",
         "projects",
+        "show",
         "create",
         "update",
-        "report",
         "log",
-        "show",
+        "report",
+        "inbox",
+        "archive",
+        "research",
+        "threads",
         "remember",
         "recall",
-        "usage",
         "job",
-        "backup",
-        "restore",
-        "stats",
-        "_serve",
-    ):
+        "usage",
+    ) or (cmd == "stats" and (configured or state or client_only)):
+        from server import client
+
+        parser = argparse.ArgumentParser(prog="lazyexper")
+        sub = parser.add_subparsers(dest="command", required=True)
+        client.register(sub)
+        sub.add_parser("stats")
+        args = parser.parse_args(argv)
+        try:
+            result = client.call(args)
+        except (OSError, ValueError):
+            result = {"ok": False, "error": "Check the server, TLS and login"}
+        print(json.dumps(result, ensure_ascii=False))
+        return int(not result["ok"])
+    if not (ROOT / "server/app.py").exists():
+        raise ValueError("Server administration requires the standalone server kit")
+    if cmd in ("backup", "restore", "stats", "_serve"):
         from server.__main__ import main as server
 
         if cmd == "_serve":
             return server(argv[2:])
-        state = running()
-        if state:
-            os.environ.setdefault("LAZYEXPER_SERVER", state["url"])
-        return server(argv, "lazyexper")
+        if configured and "--data-dir" not in argv:
+            raise ValueError(
+                "Backup and restore are server-local. Specify --data-dir DIR there."
+            )
+        parser = argparse.ArgumentParser(prog="lazyexper " + cmd, add_help=False)
+        parser.add_argument(
+            "--data-dir",
+            type=Path,
+            default=Path(state["data_dir"]) if state and "data_dir" in state else DATA,
+        )
+        opts, remaining = parser.parse_known_args(argv[1:])
+        return server(
+            ["--db", str(opts.data_dir / "server.sqlite"), cmd, *remaining], "lazyexper"
+        )
     if cmd not in ("deploy", "status", "stop"):
         raise ValueError("Unknown command. See lazyexper --help")
     parser = argparse.ArgumentParser(prog="lazyexper " + cmd)
     if cmd == "deploy":
+        parser.add_argument("--data-dir", type=Path, default=DATA)
+        parser.add_argument(
+            "--public-url", help="External HTTPS origin served by a local reverse proxy"
+        )
+        parser.add_argument("--archive", action="store_true")
+        parser.add_argument("--archive-max-mib", type=int, default=0)
         parser.add_argument("--port", type=int, default=7380)
         parser.add_argument("-d", "--detach", action="store_true")
     args = parser.parse_args(argv[1:])

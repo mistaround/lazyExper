@@ -9,11 +9,11 @@ import sqlite3
 import threading
 import time
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import Request, build_opener
 
+from .connection import KINDS, NoRedirect
 from .formatting import encode
 
-KINDS = ("observation", "evaluation", "hypothesis", "next_step")
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS memories(
     id INTEGER PRIMARY KEY, source TEXT NOT NULL, experiment TEXT NOT NULL,
@@ -35,11 +35,6 @@ class Conflict(ValueError):
 
 class ModelError(RuntimeError):
     pass
-
-
-class NoRedirect(HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
-        return None
 
 
 def redact(text):

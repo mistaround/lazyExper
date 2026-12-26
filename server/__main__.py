@@ -30,6 +30,9 @@ def main(argv=None, prog="python -m server"):
             p.add_argument("--config", action="append", type=Path, default=[])
             p.add_argument("--repo", action="append", type=Path, default=[])
         if cmd == "serve":
+            p.add_argument("--public-url")
+            p.add_argument("--archive", action="store_true")
+            p.add_argument("--archive-max-mib", type=int, default=0)
             p.add_argument("--port", type=int, default=7380)
             p.add_argument("--interval", type=int, default=30)
     sub.add_parser("stats")
@@ -39,6 +42,9 @@ def main(argv=None, prog="python -m server"):
     args = root.parse_args(argv)
     if args.command in (
         "inbox",
+        "archive",
+        "research",
+        "threads",
         "projects",
         "create",
         "update",
@@ -126,7 +132,14 @@ def main(argv=None, prog="python -m server"):
 
     bind = "0.0.0.0" if os.getenv("LAZYEXPER_CONTAINER") == "1" else "127.0.0.1"
     uvicorn.run(
-        create_app(store, projects or None, args.interval),
+        create_app(
+            store,
+            projects or None,
+            args.interval,
+            args.public_url,
+            args.archive,
+            args.archive_max_mib,
+        ),
         host=bind,
         port=args.port,
         access_log=False,

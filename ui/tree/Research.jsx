@@ -207,6 +207,27 @@ export function Research({
           )}
           {tab === '记忆' && (
             <>
+              {!!item.research?.length && (
+                <>
+                  <h3>跨会话草稿 · 待核实</h3>
+                  {item.research.map((d) => (
+                    <div className="lx-run" key={d.id}>
+                      <small>
+                        {new Date(d.time).toLocaleString()} · {d.session}
+                      </small>
+                      <p>{d.summary}</p>
+                      <details>
+                        <summary>原文证据</summary>
+                        {d.evidence.map((q, i) => (
+                          <p key={i}>
+                            {q.quote} · #{q.id}
+                          </p>
+                        ))}
+                      </details>
+                    </div>
+                  ))}
+                </>
+              )}
               <h3>本地研究笔记 · {item.memories.length}</h3>
               {!item.memories.length && (
                 <p>尚无笔记。可让 Agent 使用 remember 记录观察或假设。</p>

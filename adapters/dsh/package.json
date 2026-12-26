@@ -1,6 +1,6 @@
 {
   "name": "@mistaround/dsh-plugin-lazyexper",
-  "version": "0.5.0-alpha.1",
+  "version": "0.6.2-alpha.1",
   "private": true,
   "type": "module",
   "main": "index.js",
@@ -28,23 +28,16 @@
     "directory": "adapters/dsh"
   },
   "files": [
-    "app_cli.py",
-    "requirements-server.txt",
-    "server/*.py",
-    "dist/server/",
     "index.js",
     "capture.js",
+    "connection.js",
     "client.js",
     "cordis.patch.yml",
     "README.md",
-    "skills/lazyexper/SKILL.md",
-    "cli.js"
+    "skills/lazyexper/SKILL.md"
   ],
   "publishConfig": {
     "registry": "https://npm.pkg.github.com",
     "tag": "next"
-  },
-  "bin": {
-    "lazyexper": "cli.js"
   }
 }

@@ -1,6 +1,6 @@
-# lazyExper 0.4 本地服务
+# lazyExper 0.5.3 本地服务
 
-按 [快速安装](../README.md) 安装 npm 包。首次运行需联网下载 Python 依赖。Ubuntu 缺少 venv 时请安装 python3-venv。后台运行依赖 Linux 的 /proc 和 pidfd，推荐 WSL2。源码模式可用 npm ci、npm run build，再执行 python3 -I app_cli.py deploy。
+从 [服务端 ZIP](DEPLOY.md) 解压。表中的服务管理命令使用解压目录里的 ./lazyexper，轻量 npm 客户端不含服务管理功能。首次运行需联网下载 Python 依赖。Ubuntu 缺少 venv 时请安装 python3-venv。后台运行依赖 Linux 的 /proc 和 pidfd，推荐 WSL2。源码模式可用 npm ci、npm run build，再执行 python3 -I app_cli.py deploy。
 
 | 命令 | 用途 |
 |---|---|
@@ -17,7 +17,7 @@ Docker 可在源码根目录执行 docker compose up -d --build，默认 127.0.0
 
 ## Agent 接口
 
-默认仅供可信本机进程使用，无用户鉴权，不要暴露到公网。访问 /docs 查看参数。只提交已获准保存的研究信息。
+本机免登录模式仅供可信本机进程使用，不要暴露到公网。远程模式按 [部署指南](DEPLOY.md) 配置 HTTPS，API 请求加 Authorization 头，值为 Bearer 加空格和访问密钥。访问 /docs 查看参数。只提交已获准保存的研究信息。
 
 ```sh
 curl -fsS http://127.0.0.1:8080/api/record \

@@ -1,18 +1,26 @@
 import asyncio
+import base64
 import json
 import logging
+import secrets
 import sqlite3
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .archive import install_archive
 from .capture import install_capture
+from .connection import endpoint, key_at
 from .memory_api import install
 from .records import catalog, install_records
+from .research import Research, install_research
+from .settings import Settings
+from .threads import install_threads, timeline
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -97,7 +105,16 @@ class Service:
                 event.set()
 
 
-def create_app(store, projects, interval=30):
+def create_app(
+    store, projects, interval=30, public_url=None, archive=False, archive_max_mib=0
+):
+    hosts = ["127.0.0.1", "localhost"]
+    keyfile = store.path.parent / "api.key"
+    protected = bool(public_url or keyfile.exists())
+    if public_url:
+        hosts.append(urlsplit(endpoint(public_url, remote=True)).hostname)
+    if protected:
+        key_at(keyfile)
     service = Service(store, projects)
     projects = service.projects
 
@@ -115,6 +132,7 @@ def create_app(store, projects, interval=30):
             )
         if service.native:
             workers.append(asyncio.create_task(cleanup()))
+            workers.append(asyncio.create_task(research.worker(settings)))
         workers.append(asyncio.create_task(memory_worker()))
         workers.extend(
             asyncio.create_task(service.refresh(i)) for i in range(len(projects))
@@ -126,18 +144,41 @@ def create_app(store, projects, interval=30):
                 task.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
 
-    app = FastAPI(title="lazyExper", version="0.5.0-alpha.1", lifespan=lifespan)
+    app = FastAPI(title="lazyExper", version="0.6.2-alpha.1", lifespan=lifespan)
     app.state.service = service
     memory_worker = install(app, service)
     if service.native:
         install_records(app, service)
-        cleanup=install_capture(app,store)
-    app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
+        cleanup = install_capture(app, store)
+        research = Research(store, archive)
+        settings = Settings(app, research, archive)
+        install_research(app, settings)
+        install_archive(app, store, archive, archive_max_mib, settings)
+        install_threads(app, store)
+    app.add_middleware(TrustedHostMiddleware, allowed_hosts=hosts)
 
     @app.middleware("http")
     async def private(request: Request, call_next):
         if request.headers.get("sec-fetch-site") in ("cross-site", "same-site"):
             return Response(status_code=403)
+        if protected:
+            try:
+                key = key_at(keyfile)
+            except (OSError, ValueError):
+                return Response(status_code=503)
+            authorization = request.headers.get("authorization", "").encode()
+            basic = b"Basic " + base64.b64encode(("lazyexper:" + key).encode())
+            if not (
+                secrets.compare_digest(authorization, ("Bearer " + key).encode())
+                or secrets.compare_digest(authorization, basic)
+            ):
+                return Response(
+                    status_code=401,
+                    headers={
+                        "WWW-Authenticate": 'Basic realm="lazyExper"',
+                        "Cache-Control": "no-store",
+                    },
+                )
         if request.method == "POST" and (
             request.headers.get("x-lazyexper") != "1"
             or request.headers.get("content-type", "").split(";")[0]
@@ -175,7 +216,7 @@ def create_app(store, projects, interval=30):
                     yield "data: " + json.dumps(service.versions) + "\n\n"
                     try:
                         await asyncio.wait_for(event.wait(), 15)
-                    except asyncio.TimeoutError:
+                    except TimeoutError:
                         pass
             finally:
                 service.listeners.discard(event)
@@ -225,6 +266,10 @@ def create_app(store, projects, interval=30):
         detail = store.detail(source, key) if source else None
         if detail is None:
             raise HTTPException(404, "Unknown experiment")
+        if service.native:
+            detail["research"] = timeline(
+                store, projects[fleet]["project"], key, limit=10
+            )["entries"]
         return Response(packed(detail), media_type="application/json")
 
     return app

@@ -1,21 +1,28 @@
 """Small client for agents. Reads research input from stdin instead of argv."""
 
 import json
-import os
 import sys
 from urllib.error import HTTPError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 from urllib.request import Request, build_opener
 
-from .memory import KINDS, NoRedirect
+from .connection import KINDS, NoRedirect, connection
 
 
 def register(sub):
     sub.add_parser("projects")
-    inbox = sub.add_parser("inbox")
-    inbox.add_argument("--project")
-    inbox.add_argument("--session")
-    inbox.add_argument("--before", type=int)
+    for name in ("inbox", "archive", "research", "threads"):
+        inbox = sub.add_parser(name)
+        inbox.add_argument("--project", required=name == "research")
+        if name == "threads":
+            inbox.add_argument("--thread")
+        else:
+            inbox.add_argument("--session")
+        inbox.add_argument("--before", type=int)
+        if name == "research":
+            inbox.add_argument("--retry", action="store_true")
+        if name == "archive":
+            inbox.add_argument("--id", type=int)
     for cmd in ("create", "update", "report", "log", "show"):
         p = sub.add_parser(cmd)
         p.add_argument("--project", required=True)
@@ -59,24 +66,24 @@ def register(sub):
 
 
 def call(args):
-    base = os.getenv("LAZYEXPER_SERVER", "http://127.0.0.1:7380").rstrip("/")
-    target = urlsplit(base)
-    if (
-        target.scheme != "http"
-        or target.hostname not in ("localhost", "127.0.0.1")
-        or target.username is not None
-    ):
-        raise ValueError("Expected a local server")
+    base, key_token = connection()
     data = None
     route = args.command
-    if route == "projects":
+    if route == "stats":
+        route = "storage"
+    elif route == "projects":
         pass
-    elif route == "inbox":
+    elif route == "archive" and args.id is not None:
+        route += f"/{args.id}"
+    elif route in ("inbox", "archive", "research", "threads"):
+        if route == "research" and args.retry:
+            route += "/retry"
+            data = b"{}"
         route += "?" + urlencode(
             {
                 k: v
                 for k, v in vars(args).items()
-                if k in ("project", "session", "before") and v is not None
+                if k in ("project", "session", "before", "thread") and v is not None
             }
         )
     elif route == "show":
@@ -128,6 +135,8 @@ def call(args):
         data=data,
         headers={"Content-Type": "application/json", "X-LazyExper": "1"},
     )
+    if key_token:
+        req.add_header("Authorization", "Bearer " + key_token)
     try:
         with build_opener(NoRedirect()).open(req, timeout=90) as res:
             result = json.load(res)
@@ -140,5 +149,9 @@ def call(args):
         return {
             "ok": False,
             "status": err.code,
-            "error": detail if isinstance(detail, str) else "Invalid request",
+            "error": "Authentication failed. Check login."
+            if err.code == 401
+            else detail
+            if isinstance(detail, str)
+            else "Invalid request",
         }

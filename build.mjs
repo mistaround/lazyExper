@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import {
   copyFile,
-  readdir,
   mkdir,
   writeFile,
   mkdtemp,
@@ -46,35 +45,41 @@ if (process.argv.includes('--pack')) {
       await readFile('adapters/dsh/package.json', 'utf8'),
     )
     delete manifest.private
+    const cli = process.argv.includes('--cli')
+    if (cli) {
+      for (const key of ['dsh', 'main', 'exports']) delete manifest[key]
+      manifest.bin = { lazyexper: 'cli.js' }
+      manifest.name = '@mistaround/lazyexper'
+      manifest.description = 'Standalone CLI for lazyExper memory servers'
+      manifest.files = ['cli.js', 'app_cli.py', 'server/*.py', 'README.md']
+    }
     await writeFile(
       join(stage, 'package.json'),
       JSON.stringify(manifest, null, 2),
     )
-    for (const file of [
-      'index.js',
-      'capture.js',
-      'cli.js',
-      'cordis.patch.yml',
-      'README.md',
-    ]) {
-      await copyFile(join('adapters/dsh', file), join(stage, file))
-    }
+    const files = cli
+      ? ['cli.js', 'README.md']
+      : [
+          'index.js',
+          'capture.js',
+          'connection.js',
+          'cordis.patch.yml',
+          'README.md',
+          'skills/lazyexper/SKILL.md',
+        ]
     await mkdir(join(stage, 'skills/lazyexper'), { recursive: true })
-    await copyFile(
-      'adapters/dsh/skills/lazyexper/SKILL.md',
-      join(stage, 'skills/lazyexper/SKILL.md'),
-    )
-    await buildPlugin(stage)
-    await buildServer(stage)
-    await mkdir(join(stage, 'server'))
-    for (const file of [
-      'app_cli.py',
-      'requirements-server.txt',
-      ...(await readdir('server'))
-        .filter((f) => f.endsWith('.py') && f !== 'sync.py')
-        .map((f) => join('server', f)),
-    ])
-      await copyFile(file, join(stage, file))
+    for (const file of files)
+      await copyFile(join('adapters/dsh', file), join(stage, file))
+    if (cli) {
+      await mkdir(join(stage, 'server'))
+      for (const file of [
+        'app_cli.py',
+        'server/__init__.py',
+        'server/client.py',
+        'server/connection.py',
+      ])
+        await copyFile(file, join(stage, file))
+    } else await buildPlugin(stage)
     await mkdir('dist', { recursive: true })
     execFileSync(
       process.execPath,

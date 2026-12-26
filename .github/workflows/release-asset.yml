@@ -38,6 +38,7 @@ jobs:
           if [[ -f scripts/pack_server.py ]]; then
             npm ci
             npm run build
+            npm run pack:cli --if-present
             cp "mistaround-dsh-plugin-lazyexper-${TAG#v}.tgz" dist/
             python3 scripts/pack_server.py
           fi
@@ -46,6 +47,9 @@ jobs:
           assets=("mistaround-dsh-plugin-lazyexper-${TAG#v}.tgz")
           if [[ -f scripts/pack_server.py ]]; then
             assets+=("dist/lazyexper-server-${TAG#v}.zip")
+          fi
+          if [[ -f "dist/mistaround-lazyexper-${TAG#v}.tgz" ]]; then
+            assets+=("dist/mistaround-lazyexper-${TAG#v}.tgz")
           fi
           existing=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')
           for asset in "${assets[@]}"; do
