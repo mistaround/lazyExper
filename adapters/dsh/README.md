@@ -1,13 +1,21 @@
 # lazyExper
 
+> **我们的目标**是让研究者连续工作一个月后，即使主 Agent 从未主动调用 lazyExper，也能打开工作台，看到一棵尽可能完整的实验树，回溯每次尝试的证据，理解当时为什么继续、放弃或改变方向。
+
+0.5 实现第一步，按授权自动保存 DSH 会话片段，服务恢复后补投。会话片段保存在独立收件箱，尚不会自动生成实验树或长期结论。
+
 面向研究者和 Agent 的本地实验记忆系统。主 Agent 在实际环境中执行训练、管理代码、收集结果，按需把少量信息交给 lazyExper。工作台按工程展示实验树、时间线、笔记和报告。
+
+## 自动采集（默认关闭）
+
+安装 DSH 插件后，在启动 DSH 前将允许采集的会话目录映射到工程名。示例为 `export LAZYEXPER_CAPTURE='{"/home/me/pdm":"PDM"}'`。在独立工作台打开「会话收件箱」，或执行 `lazyexper inbox --project PDM` 查看。启用后可见对话片段会以明文写入本机，脱敏并不完全。只在获准的专用工作区启用。
 
 ## 在 WSL2 或 Linux 上使用
 
 准备 Node.js、npm、Python 3.11+ 和 venv。下载对应版本的 tgz 后，在文件所在目录执行以下命令。
 
 ```sh
-npm install -g ./mistaround-dsh-plugin-lazyexper-0.4.0-alpha.1.tgz
+npm install -g ./mistaround-dsh-plugin-lazyexper-0.5.0-alpha.1.tgz
 lazyexper deploy -d --port 8080
 lazyexper create --project PDM --name Baseline --request-id baseline-1
 lazyexper create --project PDM --name '降低学习率' --parent E1 --change '学习率减半' --request-id lr-1
@@ -33,7 +41,7 @@ printf '%s' '高光' | lazyexper recall --project PDM
 工作台可独立运行。需要 DSH 面板和 Skill 时，将同一个 tgz 安装到 DSH Web。先移除旧版插件，再运行以下命令。
 
 ```sh
-dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.4.0-alpha.1.tgz"
+dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.5.0-alpha.1.tgz"
 export LAZYEXPER_SERVER=http://127.0.0.1:8080
 dsh web --no-open
 ```

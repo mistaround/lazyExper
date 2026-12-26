@@ -10,6 +10,7 @@ from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from .capture import install_capture
 from .memory_api import install
 from .records import catalog, install_records
 
@@ -112,6 +113,8 @@ def create_app(store, projects, interval=30):
                 for i, sources in enumerate(service.sources)
                 for host in sources
             )
+        if service.native:
+            workers.append(asyncio.create_task(cleanup()))
         workers.append(asyncio.create_task(memory_worker()))
         workers.extend(
             asyncio.create_task(service.refresh(i)) for i in range(len(projects))
@@ -123,11 +126,12 @@ def create_app(store, projects, interval=30):
                 task.cancel()
             await asyncio.gather(*workers, return_exceptions=True)
 
-    app = FastAPI(title="lazyExper", version="0.4.0-alpha.1", lifespan=lifespan)
+    app = FastAPI(title="lazyExper", version="0.5.0-alpha.1", lifespan=lifespan)
     app.state.service = service
     memory_worker = install(app, service)
     if service.native:
         install_records(app, service)
+        cleanup=install_capture(app,store)
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 
     @app.middleware("http")

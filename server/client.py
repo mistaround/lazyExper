@@ -12,6 +12,10 @@ from .memory import KINDS, NoRedirect
 
 def register(sub):
     sub.add_parser("projects")
+    inbox = sub.add_parser("inbox")
+    inbox.add_argument("--project")
+    inbox.add_argument("--session")
+    inbox.add_argument("--before", type=int)
     for cmd in ("create", "update", "report", "log", "show"):
         p = sub.add_parser(cmd)
         p.add_argument("--project", required=True)
@@ -67,6 +71,14 @@ def call(args):
     route = args.command
     if route == "projects":
         pass
+    elif route == "inbox":
+        route += "?" + urlencode(
+            {
+                k: v
+                for k, v in vars(args).items()
+                if k in ("project", "session", "before") and v is not None
+            }
+        )
     elif route == "show":
         route += "?" + urlencode(
             {

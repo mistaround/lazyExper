@@ -19,11 +19,12 @@ HOME = Path.home()
 DATA = HOME / ".local/share/lazyexper"
 STATE = DATA / "service.json"
 LOG = DATA / "service.log"
-VERSION = "0.4.0-alpha.1"
+VERSION = "0.5.0-alpha.1"
 HELP = """lazyExper · 本地研究记忆
 
   lazyexper deploy [--port 7380] [-d]     启动工作台，-d 后台运行
   lazyexper status | stop                  查看或停止服务
+  lazyexper capture | inbox                采集队列状态与最近会话片段
   lazyexper projects                       列出工程
   lazyexper create --project P --name X    登记实验，可用 --parent E1
   lazyexper update --project P E1          更新元数据或结论
@@ -139,10 +140,27 @@ def main(argv):
     if cmd in ("--help", "-h", "help"):
         print(HELP)
         return
+    if cmd == "capture":
+        import sqlite3
+        from contextlib import closing
+
+        path = DATA / "outbox.sqlite"
+        result = {"pending": 0, "bytes": 0, "dropped": 0}
+        if path.is_file():
+            with closing(sqlite3.connect(path.as_uri() + "?mode=ro", uri=True)) as db:
+                db.row_factory = sqlite3.Row
+                result = dict(
+                    db.execute(
+                        "SELECT bytes,dropped,(SELECT count(*) FROM pending) AS pending FROM counters"
+                    ).fetchone()
+                )
+        print(json.dumps(result))
+        return
     if cmd in ("--version", "-V"):
         print(VERSION)
         return
     if cmd in (
+        "inbox",
         "projects",
         "create",
         "update",

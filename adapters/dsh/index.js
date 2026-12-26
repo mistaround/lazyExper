@@ -1,3 +1,4 @@
+import { registerCapture } from './capture.js'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
 export function registerSkill(skills) {
@@ -48,6 +49,7 @@ async function localServer(base, params) {
 export const inject = ['webServer', 'skills']
 export function apply(ctx) {
   registerSkill(ctx.skills)
+  registerCapture(ctx)
   ctx.effect(() =>
     ctx.webServer.register({
       kind: 'exact',

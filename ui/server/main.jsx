@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Panel } from '../tree/Panel.jsx'
+import { Inbox } from './Inbox.jsx'
 import styles from './server.css'
 
 async function read(url, signal) {
@@ -10,6 +11,7 @@ async function read(url, signal) {
 }
 
 function Studio() {
+  const [inbox, openInbox] = useState(false)
   const [projects, catalog] = useState([])
   const [fleet, choose] = useState('0')
   const [versions, update] = useState([])
@@ -69,13 +71,20 @@ function Studio() {
         <h1>
           <span>λ</span> lazyExper
         </h1>
+        <button aria-pressed={!inbox} onClick={() => openInbox(false)}>
+          实验工作台
+        </button>
+        <button aria-pressed={inbox} onClick={() => openInbox(true)}>
+          会话收件箱
+        </button>
         <h2>研究工程</h2>
         <div className="projects">
           {projects.map((p) => (
             <button
               key={p.fleet}
-              aria-pressed={fleet === p.fleet}
+              aria-pressed={!inbox && fleet === p.fleet}
               onClick={() => {
+                openInbox(false)
                 focus(null)
                 search('')
                 choose(p.fleet)
@@ -85,27 +94,32 @@ function Studio() {
             </button>
           ))}
         </div>
-        <h2>检索当前工程</h2>
-        <input
-          type="search"
-          aria-label="全文检索"
-          maxLength={200}
-          placeholder="搜索记忆、报告、任务号"
-          value={query}
-          onChange={(e) => search(e.target.value)}
-        />
-        <div className="hits">
-          {results === false
-            ? '查询失败'
-            : results?.length === 0
-              ? '没有匹配的记录'
-              : results?.map?.((row) => (
-                  <button key={row.id} onClick={() => focus({ ...row })}>
-                    <small>{row.id}</small>
-                    {row.name}
-                  </button>
-                ))}
-        </div>
+        {!inbox && (
+          <>
+            {' '}
+            <h2>检索当前工程</h2>
+            <input
+              type="search"
+              aria-label="全文检索"
+              maxLength={200}
+              placeholder="搜索记忆、报告、任务号"
+              value={query}
+              onChange={(e) => search(e.target.value)}
+            />
+            <div className="hits">
+              {results === false
+                ? '查询失败'
+                : results?.length === 0
+                  ? '没有匹配的记录'
+                  : results?.map?.((row) => (
+                      <button key={row.id} onClick={() => focus({ ...row })}>
+                        <small>{row.id}</small>
+                        {row.name}
+                      </button>
+                    ))}
+            </div>
+          </>
+        )}
         <footer>
           <b data-live={connected}>
             {connected ? '本地服务已连接' : '正在连接本地服务…'}
@@ -119,7 +133,8 @@ function Studio() {
         </footer>
       </nav>
       <main>
-        {connected && !projects.length && (
+        {inbox && <Inbox />}
+        {!inbox && connected && !projects.length && (
           <section className="welcome">
             <h2>记录第一个实验</h2>
             <p>让 Agent 登记基线，或在本机终端运行</p>
@@ -127,7 +142,7 @@ function Studio() {
             <p>提交后，这里会自动展示实验树。</p>
           </section>
         )}
-        {projects.length > 0 && (
+        {!inbox && projects.length > 0 && (
           <Panel
             key={fleet}
             fleet={fleet}

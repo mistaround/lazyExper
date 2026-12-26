@@ -1,6 +1,6 @@
 {
   "name": "@mistaround/dsh-plugin-lazyexper",
-  "version": "0.4.0-alpha.1",
+  "version": "0.5.0-alpha.1",
   "private": true,
   "type": "module",
   "main": "index.js",
@@ -33,6 +33,7 @@
     "server/*.py",
     "dist/server/",
     "index.js",
+    "capture.js",
     "client.js",
     "cordis.patch.yml",
     "README.md",

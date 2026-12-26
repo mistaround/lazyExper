@@ -52,6 +52,7 @@ if (process.argv.includes('--pack')) {
     )
     for (const file of [
       'index.js',
+      'capture.js',
       'cli.js',
       'cordis.patch.yml',
       'README.md',

@@ -38,6 +38,7 @@ def main(argv=None, prog="python -m server"):
     client.register(sub)
     args = root.parse_args(argv)
     if args.command in (
+        "inbox",
         "projects",
         "create",
         "update",
