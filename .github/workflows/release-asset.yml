@@ -18,6 +18,10 @@ jobs:
     env:
       TAG: ${{ github.event.release.tag_name || inputs.tag }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -29,7 +33,20 @@ jobs:
           npm pack "@mistaround/dsh-plugin-lazyexper@${TAG#v}" --registry=https://npm.pkg.github.com --ignore-scripts
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - name: Attach package to release
-        run: gh release upload "$TAG" "mistaround-dsh-plugin-lazyexper-${TAG#v}.tgz" --repo "$GITHUB_REPOSITORY"
+      - name: Bundle the server with the published plugin
+        run: |
+          if [[ -f scripts/pack_server.py ]]; then
+            npm ci
+            npm run build
+            cp "mistaround-dsh-plugin-lazyexper-${TAG#v}.tgz" dist/
+            python3 scripts/pack_server.py
+          fi
+      - name: Attach release downloads
+        run: |
+          assets=("mistaround-dsh-plugin-lazyexper-${TAG#v}.tgz")
+          if [[ -f scripts/pack_server.py ]]; then
+            assets+=("dist/lazyexper-server-${TAG#v}.zip")
+          fi
+          gh release upload "$TAG" "${assets[@]}" --repo "$GITHUB_REPOSITORY"
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
