@@ -12,6 +12,10 @@
 
 对于没有出现实验编号的会话，可在研究设置中开启[语义关联候选](docs/RESEARCH.md#语义关联候选)。候选核实后再归入实验时间线。
 
+## 开发与跨设备交接
+
+新会话先读 [AGENTS.md](AGENTS.md) 和 [当前交接记录](docs/HANDOFF.md)。可按需查阅[产品愿景](docs/VISION.md)、[架构](docs/ARCHITECTURE.md)、[设计决策](docs/DECISIONS.md)、[开发与验证](docs/DEVELOPMENT.md)和[路线图](docs/ROADMAP.md)。
+
 ## 自动采集（默认关闭）
 
 安装 DSH 插件后，在启动 DSH 前将允许采集的会话目录映射到工程名。示例为 `export LAZYEXPER_CAPTURE='{"/home/me/pdm":"PDM"}'`。在独立工作台打开「会话收件箱」，或执行 `lazyexper inbox --project PDM` 查看。启用后片段会暂存本机并发送到所选服务，存储未加密，脱敏并不完全。只在获准的专用工作区启用。
