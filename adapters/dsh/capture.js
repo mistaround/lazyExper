@@ -1,4 +1,4 @@
-import { connection, target } from './connection.js'
+import { connection, target, serverRequest } from './connection.js'
 import { createHash } from 'node:crypto'
 import { mkdirSync, closeSync, openSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -82,7 +82,7 @@ export function openQueue({
   base,
   bindings,
   credentials = () => target(base),
-  send = fetch,
+  send = serverRequest,
   archive = false,
   maxBytes = MAX_BYTES,
 }) {
@@ -223,6 +223,7 @@ export function openQueue({
               },
               body: JSON.stringify({ project, events }),
             },
+            current.cert,
           )
           if (!res.ok) throw Error('Capture unavailable')
           const ack = await res.json()

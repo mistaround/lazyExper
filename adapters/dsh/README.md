@@ -2,7 +2,7 @@
 
 > **我们的目标**是让研究者连续工作一个月后，即使主 Agent 从未主动调用 lazyExper，也能打开工作台，看到一棵尽可能完整的实验树，回溯每次尝试的证据，理解当时为什么继续、放弃或改变方向。
 
-0.6.3 开发预览版支持独立部署、HTTPS 登录和 DSH 自动采集。短期收件箱保存最近 7 天的片段，也可选择长期保存经过过滤的会话文本。可选的独立研究 Agent 能从新归档提炼带原文引证的草稿，保留人工维护的实验树。
+0.6.4 开发预览版支持独立部署、HTTPS 登录和 DSH 自动采集。短期收件箱保存最近 7 天的片段，也可选择长期保存经过过滤的会话文本。可选的独立研究 Agent 能从新归档提炼带原文引证的草稿，保留人工维护的实验树。
 
 面向研究者和 Agent 的本地实验记忆系统。主 Agent 在实际环境中执行训练、管理代码、收集结果，按需把少量信息交给 lazyExper。工作台按工程展示实验树、时间线、笔记和报告。
 
@@ -15,7 +15,7 @@
 准备 Node.js、npm、Python 3.11+ 和 venv。下载对应版本的 tgz 后，在文件所在目录执行以下命令。
 
 ```sh
-npm install -g ./mistaround-lazyexper-0.6.3-alpha.1.tgz
+npm install -g ./mistaround-lazyexper-0.6.4-alpha.1.tgz
 ./lazyexper deploy -d --port 8080
 export LAZYEXPER_SERVER=http://127.0.0.1:8080
 lazyexper create --project PDM --name Baseline --request-id baseline-1
@@ -42,7 +42,7 @@ printf '%s' '高光' | lazyexper recall --project PDM
 工作台可独立运行。需要 DSH 面板和 Skill 时，将单独的插件 tgz 安装到 DSH Web。先移除旧版插件，再运行以下命令。
 
 ```sh
-dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.6.3-alpha.1.tgz"
+dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.6.4-alpha.1.tgz"
 export LAZYEXPER_SERVER=http://127.0.0.1:8080
 dsh web --no-open
 ```

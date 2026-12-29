@@ -31,6 +31,7 @@ def main(argv=None, prog="python -m server"):
             p.add_argument("--repo", action="append", type=Path, default=[])
         if cmd == "serve":
             p.add_argument("--public-url")
+            p.add_argument("--lan")
             p.add_argument("--archive", action="store_true")
             p.add_argument("--archive-max-mib", type=int, default=0)
             p.add_argument("--port", type=int, default=7380)
@@ -132,6 +133,16 @@ def main(argv=None, prog="python -m server"):
     from .app import create_app
 
     bind = "0.0.0.0" if os.getenv("LAZYEXPER_CONTAINER") == "1" else "127.0.0.1"
+    tls = {}
+    if args.lan:
+        from .lan import prepare
+
+        if args.public_url or not 1 <= args.port <= 65535:
+            root.error("Use a valid LAN port without --public-url")
+        bundle = prepare(store.path.parent, args.lan)
+        bind = args.lan
+        args.public_url = f"https://{bind}:{args.port}"
+        tls = {"ssl_certfile": str(bundle), "proxy_headers": False}
     uvicorn.run(
         create_app(
             store,
@@ -144,6 +155,7 @@ def main(argv=None, prog="python -m server"):
         host=bind,
         port=args.port,
         access_log=False,
+        **tls,
     )
 
 

@@ -1,4 +1,4 @@
-import { connection } from './connection.js'
+import { connection, serverRequest } from './connection.js'
 import { registerCapture } from './capture.js'
 import { readFile } from 'node:fs/promises'
 import { fileURLToPath } from 'node:url'
@@ -30,14 +30,18 @@ export function registerSkill(skills) {
 }
 
 async function readServer(params) {
-  const { url: base, headers } = connection()
+  const { url: base, headers, cert } = connection()
   const url = new URL('/lazyexper/tree.json', base)
   url.search = new URLSearchParams(params)
-  const response = await fetch(url, {
-    headers,
-    redirect: 'error',
-    signal: AbortSignal.timeout(5000),
-  })
+  const response = await serverRequest(
+    url,
+    {
+      headers,
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    },
+    cert,
+  )
   if (!response.ok) throw Error('Server unavailable')
   return response.text()
 }

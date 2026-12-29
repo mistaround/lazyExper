@@ -1,8 +1,33 @@
 # 独立服务器与 WSL 客户端
 
-0.6.3 预览版分发独立服务 ZIP、轻量客户端 TGZ 和 DSH 插件 TGZ。ZIP 包也含两个 TGZ。训练机器无需安装。下面示例将 HTTPS 交给同一台服务器上的 Caddy，服务自身仅监听回环地址。需要可访问的域名和有效 TLS 证书。
+0.6.4 预览版分发独立服务 ZIP、轻量客户端 TGZ 和 DSH 插件 TGZ。ZIP 包也含两个 TGZ。训练机器无需安装。可选内网直连或域名反向代理两种部署方式。
 
-## 1. 服务器
+## 内网直连与配对登录
+
+0.6.4 起，可信内网可以选择内置 HTTPS，无需额外反向代理或常驻 SSH 隧道。以下用私网地址举例，替换为服务器本机的实际地址。仅支持 RFC 1918 IPv4。确保 WSL 能路由到该地址，防火墙只允许可信来源访问指定 TCP 端口。不要向公网映射该端口。服务仅绑定指定网卡地址，原 127.0.0.1 地址不再监听。
+
+服务器安装 Python 3.11+、venv 和 OpenSSL 1.1.1+。解压新 ZIP。升级前备份旧库并停止旧服务，保留原数据目录、模型环境变量及归档设置。已有服务管理器时同步更新启动命令。以下示例目录仅供参考。
+
+```sh
+./lazyexper deploy -d --lan 10.0.1.9 --port 7380 --archive --data-dir /data/lazyexper
+```
+
+首次启动自动生成 api.key 和包含证书及私钥的 lan-10.0.1.9.pem。重启复用已有文件。证书有效期 365 天，过期前停止服务，将原 PEM 安全移走后重新启动并重新配对。不要传输该 PEM。地址或证书变更后也要重新配对。
+
+WSL 安装同版本 CLI 和 DSH 插件，安装命令见下方第 2 节。去除启动器里的旧地址覆盖，确认旧队列已送达。使用可信 SSH 主机别名和实际解压路径执行一次配对。
+
+```sh
+unset LAZYEXPER_SERVER LAZYEXPER_TOKEN
+ssh memory-host 'cd /opt/lazyexper && ./lazyexper pair' | lazyexper login
+lazyexper status
+lazyexper projects
+```
+
+也可以在服务器私密终端运行 ./lazyexper pair，在 WSL 运行不带地址的 lazyexper login，按隐藏提示粘贴完整配对码。配对码包含地址、端口、SHA-256 证书指纹及完整长期密钥，拥有服务读写权限，不能发到聊天或日志中。泄露后立即 rotate-key 并重新配对。登录先检查证书指纹，再通过 HTTPS 验证密钥。证书仅对当前连接配置有效，CLI 和 DSH 共享同一用户的登录文件，连接时绕过系统代理。重启 DSH 后保留原采集映射。切换服务不会自动迁移旧数据或未送达的离线队列。
+
+配对不改变浏览器信任。浏览器直接访问自签名证书会提示不受信任。需要浏览器无警告访问时优先使用下方受信任的域名与反向代理方案。不要忽略浏览器证书告警或关闭 TLS 校验。此模式只解决客户端与记忆服务器的连接，模型接口仍需服务器可达。
+
+## 1. 服务器（反向代理方案）
 
 安装 Python 3.11+ 和 venv。解压 ZIP 并进入包含 app_cli.py 的目录。以普通用户操作。新建专用数据目录，首次运行 init 生成仅当前用户可读的 api.key。请保管好文件，不要把它发到对话或提交仓库。
 
@@ -28,7 +53,7 @@ memory.example.com {
 安装 Node.js 24 和 Python 3.11+，只需标准库。下载对应版本的客户端并安装。在终端隐藏输入提示中粘贴服务器密钥。login 先请求服务验证，通过后再原子保存。服务地址仅允许 HTTPS 根地址，或本机回环 HTTP。
 
 ```sh
-npm install -g ./mistaround-lazyexper-0.6.3-alpha.1.tgz
+npm install -g ./mistaround-lazyexper-0.6.4-alpha.1.tgz
 unset LAZYEXPER_SERVER LAZYEXPER_TOKEN
 lazyexper login https://memory.example.com
 lazyexper status
@@ -38,7 +63,7 @@ lazyexper projects
 若同机还安装过 0.5.0 全局组合包，请先用 npm uninstall -g @mistaround/dsh-plugin-lazyexper 移除旧的全局命令。旧版 DSH 插件需在 DSH 单独移除。安装新插件后重新启动 DSH，插件读取同一用户下的 ~/.config/lazyexper/connection.json。此文件以 0600 权限保存明文凭据。环境变量 LAZYEXPER_SERVER 与 LAZYEXPER_TOKEN 可成对覆盖，显式地址不会复用登录密钥。
 
 ```sh
-dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.6.3-alpha.1.tgz"
+dsh plugin --profile web add "file:$PWD/mistaround-dsh-plugin-lazyexper-0.6.4-alpha.1.tgz"
 dsh web --no-open
 ```
 

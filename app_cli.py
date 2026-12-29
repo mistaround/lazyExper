@@ -11,7 +11,6 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from urllib.request import ProxyHandler, build_opener
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
@@ -19,10 +18,11 @@ HOME = Path.home()
 DATA = HOME / ".local/share/lazyexper"
 STATE = DATA / "service.json"
 LOG = DATA / "service.log"
-VERSION = "0.6.3-alpha.1"
+VERSION = "0.6.4-alpha.1"
 HELP = """lazyExper · 本地研究记忆
 
-  lazyexper login URL | logout             保存或移除远程凭据
+  lazyexper pair                          显示当前内网服务的登录配对码
+  lazyexper login [URL] | logout             保存或移除远程凭据
   lazyexper init --data-dir DIR            在独立服务器创建访问密钥
   lazyexper rotate-key --data-dir DIR      轮换密钥
   lazyexper deploy [--port 7380] [-d]     启动工作台，-d 后台运行
@@ -101,9 +101,15 @@ def deploy(args):
         raise ValueError(
             "Already running. Use lazyexper status or lazyexper stop first."
         )
+    if args.lan:
+        from server.connection import lan_address
+
+        lan_address(args.lan)
+        if args.public_url:
+            raise ValueError("--lan and --public-url are mutually exclusive")
     with socket.socket() as sock:
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        sock.bind(("127.0.0.1", args.port))
+        sock.bind((args.lan or "127.0.0.1", args.port))
     directory = args.data_dir.resolve()
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     params = [
@@ -121,11 +127,23 @@ def deploy(args):
         params.extend(["--archive", "--archive-max-mib", str(args.archive_max_mib)])
     if args.public_url:
         params.extend(["--public-url", endpoint(args.public_url, remote=True)])
+    cert = None
+    if args.lan:
+        from server.connection import certificate
+        from server.lan import prepare
+
+        prepare(directory, args.lan)
+        cert = certificate(directory, args.lan)
+        params.extend(["--lan", args.lan])
     auth = directory / "api.key"
     key = key_at(auth) if args.public_url or auth.exists() else None
     python = runtime()
     token = os.urandom(16).hex()
-    url = f"http://127.0.0.1:{args.port}"
+    url = (
+        f"https://{args.lan}:{args.port}"
+        if args.lan
+        else f"http://127.0.0.1:{args.port}"
+    )
     cmd = [python, "-I", ROOT / "app_cli.py", "_serve", token, *params]
     env = {**os.environ, "LAZYEXPER_CONTAINER": "0"}
     with LOG.open("wb") as out:
@@ -140,9 +158,9 @@ def deploy(args):
     try:
         from urllib.request import Request
 
-        from server.connection import NoRedirect
+        from server.connection import transport
 
-        opener = build_opener(ProxyHandler({}), NoRedirect())
+        opener = transport(cert, local=True)
         health = Request(
             url + "/api/storage",
             headers={"Authorization": "Bearer " + key} if key else {},
@@ -169,6 +187,7 @@ def deploy(args):
                 "instance": token,
                 "data_dir": str(directory),
                 "public_url": args.public_url,
+                "lan": args.lan,
                 "auth": bool(key),
             },
         )
@@ -189,7 +208,14 @@ def main(argv):
             if client_only and line.startswith(
                 tuple(
                     "  lazyexper " + name + " "
-                    for name in ("init", "rotate-key", "deploy", "stop", "backup")
+                    for name in (
+                        "init",
+                        "pair",
+                        "rotate-key",
+                        "deploy",
+                        "stop",
+                        "backup",
+                    )
                 )
             ):
                 continue
@@ -198,6 +224,7 @@ def main(argv):
     if client_only and cmd in (
         "init",
         "rotate-key",
+        "pair",
         "deploy",
         "stop",
         "backup",
@@ -208,6 +235,19 @@ def main(argv):
         from server.connection import manage
 
         return manage(argv)
+    if cmd == "pair":
+        from server.connection import certificate, fingerprint, key_at
+
+        state = running()
+        if not state or not state.get("lan"):
+            raise ValueError("Start this server with deploy --lan IP first")
+        directory = Path(state["data_dir"])
+        host = state["lan"]
+        port = state["url"].rsplit(":", 1)[1]
+        digest = fingerprint(certificate(directory, host))
+        key = key_at(directory / "api.key")
+        print(f"lx1:{host}:{port}:{digest}:{key}")
+        return
     if cmd == "capture":
         import sqlite3
         from contextlib import closing
@@ -227,19 +267,25 @@ def main(argv):
     if cmd in ("--version", "-V"):
         print(VERSION)
         return
-    from server.connection import PROFILE, connection, probe
+    from server.connection import PROFILE, credentials, probe
 
     state = running()
     configured = bool(os.getenv("LAZYEXPER_SERVER") or PROFILE.exists())
     if state and not configured:
         os.environ["LAZYEXPER_SERVER"] = state["url"]
+        if state.get("lan"):
+            from server.connection import certificate
+
+            os.environ["LAZYEXPER_LAN_CERT"] = certificate(
+                Path(state["data_dir"]), state["lan"]
+            )
         if state.get("auth"):
             from server.connection import key_at
 
             os.environ["LAZYEXPER_TOKEN"] = key_at(Path(state["data_dir"]) / "api.key")
     if cmd == "status" and (configured or client_only):
-        base, key = connection()
-        probe(base, key)
+        base, key, cert = credentials()
+        probe(base, key, cert)
         print(json.dumps({"running": True, "url": base, "mode": "client"}))
         return
     if cmd in (
@@ -300,6 +346,9 @@ def main(argv):
         parser.add_argument("--data-dir", type=Path, default=DATA)
         parser.add_argument(
             "--public-url", help="External HTTPS origin served by a local reverse proxy"
+        )
+        parser.add_argument(
+            "--lan", help="Serve authenticated HTTPS directly on a private IPv4 address"
         )
         parser.add_argument("--archive", action="store_true")
         parser.add_argument("--archive-max-mib", type=int, default=0)

@@ -4,9 +4,9 @@ import json
 import sys
 from urllib.error import HTTPError
 from urllib.parse import urlencode
-from urllib.request import Request, build_opener
+from urllib.request import Request
 
-from .connection import KINDS, NoRedirect, connection
+from .connection import KINDS, credentials, transport
 
 
 def register(sub):
@@ -71,7 +71,7 @@ def register(sub):
 
 
 def call(args):
-    base, key_token = connection()
+    base, key_token, cert = credentials()
     data = None
     route = args.command
     if route == "stats":
@@ -151,7 +151,7 @@ def call(args):
     if key_token:
         req.add_header("Authorization", "Bearer " + key_token)
     try:
-        with build_opener(NoRedirect()).open(req, timeout=90) as res:
+        with transport(cert).open(req, timeout=90) as res:
             result = json.load(res)
         return {"ok": result.get("state") != "failed", "data": result}
     except HTTPError as err:
